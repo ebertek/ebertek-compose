@@ -300,7 +300,7 @@ groups:
           summary: "No recent Mousehole MAM contact on {{ $labels.instance }}"
           description: "Check the automatic update task and MAM connectivity; no contact has been recorded in 20 minutes."
 
-      - alert: MouseholeMAMContactStale
+      - alert: MouseholeMAMContactMissing
         expr: >-
           (up{job="mousehole"} == 1 unless on (job, instance) mousehole_last_mam_contact_timestamp_seconds{job="mousehole"})
           unless on (job, instance) (mousehole_last_mam_contact{job="mousehole",result="no-cookie"} == 1)
