@@ -64,6 +64,12 @@ scrape_configs:
     static_configs:
       - targets: ["loki.ygg.nu:3100"]
 
+  - job_name: "mousehole"
+    metrics_path: /metrics
+    static_configs:
+      # Mousehole shares Gluetun's network namespace.
+      - targets: ["10.4.21.39:5010"]
+
   - job_name: "prometheus"
     scrape_interval: 30s
     static_configs:

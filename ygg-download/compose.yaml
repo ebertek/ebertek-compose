@@ -149,10 +149,10 @@ services:
           memory: "48M"
     environment:
       <<: *env
-      MOUSEHOLE_ALLOWED_HOSTS: "mousehole.ebi.nu"
+      MOUSEHOLE_ALLOWED_HOSTS: "localhost,10.4.21.39:5010,mousehole.ebi.nu"
       MOUSEHOLE_ALLOWED_ORIGINS: "https://mousehole.ebi.nu"
       MOUSEHOLE_INSECURE_ALLOW_NO_AUTH: "true"
-    image: "docker.io/tmmrtn/mousehole:0.5.0"
+    image: "docker.io/tmmrtn/mousehole:0.6.0"
     network_mode: "service:gluetun"
     volumes:
       - *tz
