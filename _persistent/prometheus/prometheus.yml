@@ -13,10 +13,6 @@ alerting:
     - static_configs:
         - targets: ["alertmanager:9093"]
 
-# Optional authenticated jobs live on the host, outside the Git checkout.
-scrape_config_files:
-  - /etc/prometheus/local/*.yml
-
 scrape_configs:
   - job_name: "alertmanager"
     static_configs:
