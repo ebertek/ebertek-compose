@@ -26,8 +26,8 @@ an authenticated mongosh session:
 db.createUser({
   user: "ygg_monitor",
   pwd: passwordPrompt(),
-  roles: [{ role: "clusterMonitor", db: "admin" }]
-})
+  roles: [{ role: "clusterMonitor", db: "admin" }],
+});
 ```
 
 The optional Alloy configuration uses limited collectors and no collection
