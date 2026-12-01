@@ -37,10 +37,10 @@ A listener is checked every 60 seconds with a five-second timeout.
 
 ## Optional authenticated native metrics
 
-Prometheus reads additional scrape definitions from
-`/volume2/docker/prometheus-local/*.yml` (mounted read-only in the container
-at `/etc/prometheus/local`). The directory can be empty. Never commit live
-credentials or copy them into the Git checkout.
+The default deployment does not mount an optional scrape directory or load
+extra scrape files. Only enable the following setup if an authenticated
+integration is needed. Never commit live credentials or copy them into the
+Git checkout.
 
 Before enabling a job, create the host directory with access restricted to
 Prometheus (UID 1028, GID 100):
@@ -48,6 +48,23 @@ Prometheus (UID 1028, GID 100):
 ```sh
 sudo install -d -o 1028 -g 100 -m 0750 /volume2/docker/prometheus-local
 ```
+
+After creating the directory, add this optional bind mount to the Prometheus
+service in your deployment configuration (not beneath its existing read-only
+`/etc/prometheus` mount):
+
+```yaml
+- "/volume2/docker/prometheus-local:/etc/prometheus-local:ro"
+```
+
+Add this top-level setting to the deployed `prometheus.yml`:
+
+```yaml
+scrape_config_files:
+  - /etc/prometheus-local/*.yml
+```
+
+Recreate Prometheus when enabling the optional mount.
 
 ### Uptime Kuma
 
@@ -61,7 +78,7 @@ UID 1028, mode 0600. Create `kuma.yml` alongside it:
 - job_name: kuma
   basic_auth:
     username: ""
-    password_file: /etc/prometheus/local/kuma-metrics-key
+    password_file: /etc/prometheus-local/kuma-metrics-key
   static_configs:
     - targets: ["kuma.ygg.nu:3001"]
 ```
@@ -83,7 +100,7 @@ with the actual project UUID and HTTPS origin:
   scheme: https
   metrics_path: /projects/REPLACE_PROJECT_UUID/metrics/
   authorization:
-    credentials_file: /etc/prometheus/local/healthchecks-metrics-key
+    credentials_file: /etc/prometheus-local/healthchecks-metrics-key
   static_configs:
     - targets: ["REPLACE_HEALTHCHECKS_HOST"]
 ```
@@ -122,7 +139,6 @@ docker exec alloy alloy validate /etc/alloy/config.alloy
 docker kill --signal=HUP prometheus
 ```
 
-The updated bind mounts require recreation of Prometheus on first rollout.
 Restart/reload Alloy and Alertmanager through their deployment system as
 needed. Query these in Prometheus:
 

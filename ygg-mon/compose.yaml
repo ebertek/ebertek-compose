@@ -408,4 +408,3 @@ services:
       - *tz
       - "/volume2/docker/prometheus:/prometheus"
       - "../_persistent/prometheus:/etc/prometheus:ro"
-      - "/volume2/docker/prometheus-local:/etc/prometheus/local:ro"
