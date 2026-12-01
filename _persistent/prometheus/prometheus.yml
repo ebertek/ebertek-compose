@@ -13,6 +13,10 @@ alerting:
     - static_configs:
         - targets: ["alertmanager:9093"]
 
+# Optional authenticated jobs live on the host, outside the Git checkout.
+scrape_config_files:
+  - /etc/prometheus/local/*.yml
+
 scrape_configs:
   - job_name: "alertmanager"
     static_configs:
@@ -22,6 +26,10 @@ scrape_configs:
     scrape_interval: 30s
     static_configs:
       - targets: ["alloy.ygg.nu:12345"]
+
+  - job_name: "atuin"
+    static_configs:
+      - targets: ["atuin.ygg.nu:9001"]
 
   - job_name: "birdnet"
     static_configs:
@@ -35,6 +43,10 @@ scrape_configs:
     metrics_path: /api/metrics
     static_configs:
       - targets: ["frigate.ygg.nu:5000"]
+
+  - job_name: "grafana"
+    static_configs:
+      - targets: ["grafana.ygg.nu:3000"]
 
   - job_name: "hass"
     authorization:
@@ -69,6 +81,10 @@ scrape_configs:
     static_configs:
       # Mousehole shares Gluetun's network namespace.
       - targets: ["10.4.21.39:5010"]
+
+  - job_name: "oauth2_proxy"
+    static_configs:
+      - targets: ["oauth2-proxy.ygg.nu:44180"]
 
   - job_name: "prometheus"
     scrape_interval: 30s

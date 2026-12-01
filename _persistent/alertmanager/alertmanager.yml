@@ -46,6 +46,11 @@ receivers:
           {{- else if eq $name "YggScrapeTargetDown" -}}Monitoring target down
           {{- else if eq $name "YggScrapeTelemetryMissing" -}}Monitoring data missing
           {{- else if eq $name "YggPrometheusRuleEvaluationFailing" -}}Prometheus rule failures
+          {{- else if eq $name "YggServicePortUnreachable" -}}Service listener down
+          {{- else if eq $name "YggServiceProbeTelemetryMissing" -}}Service probe data missing
+          {{- else if eq $name "YggFrigateCameraNoFrames" -}}Frigate camera stream down
+          {{- else if eq $name "YggCloudflareTunnelDisconnected" -}}Cloudflare Tunnel disconnected
+          {{- else if eq $name "YggRedisUnavailable" -}}Redis unavailable
           {{- else -}}{{ $name }}{{- end }}
         message: &discord_message |-
           {{- range $index, $alert := .Alerts -}}

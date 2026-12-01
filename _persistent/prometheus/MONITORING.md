@@ -1,0 +1,139 @@
+# Ygg monitoring coverage
+
+This is a repository-level audit of all 14 Compose stacks. Direct Prometheus
+scrapes, Alloy remote-write integrations and TCP probes are complementary.
+A healthy scrape or TCP connection is not proof of a healthy application.
+The deployment and live metric schemas must still be verified.
+
+## Coverage by Compose stack
+
+| Stack | Native or existing exporter | TCP-only coverage | Remaining gaps |
+| --- | --- | --- | --- |
+| ebertek | Alloy node and cAdvisor remote write | — | BIND statistics exporter; offsite service checks |
+| tntphoto | — | — | MariaDB, NGINX, WordPress, Healthchecks (optional authenticated scrape below) |
+| ygg-arr | Recyclarr, Unpackerr | Bazarr, Lidarr, PostgreSQL, Prowlarr, Radarr, Requestrr, Sonarr | ARR API and SQL metrics |
+| ygg-birdnet | BirdNET | — | Verify native metric names before functional rules |
+| ygg-core | Cloudflared, Keycloak, OAuth2 Proxy, Traefik, Yggflare | NGINX, PostgreSQL | Autoheal and Cloudflare DDNS: container/log health; SQL metrics |
+| ygg-download | Mousehole | qBittorrent | Gluetun VPN functionality and qBittorrent API metrics |
+| ygg-gramps | Redis via Alloy | Gramps | Celery worker/task health |
+| ygg-hass | Frigate, Home Assistant, InfluxDB | ESPHome, Music Assistant, Alexa skill, Matter, MQTT, Scrypted, Vonage, Zigbee2MQTT | PS5 MQTT and device-level application metrics |
+| ygg-home | — | Books, Picard, Plex, Tautulli, TinyMediaManager | Bjornify, PlexTraktSync, Ofelia, Wolf and Plex API metrics |
+| ygg-immich | Immich API/microservices, Redis via Alloy | ML, PostgreSQL | SQL and ML application-level metrics |
+| ygg-komodo | — | Komodo, MongoDB | MongoDB authenticated exporter |
+| ygg-mon | Alertmanager, Alloy, Grafana, Loki, Prometheus | Kuma, MCP Grafana | Kuma authenticated metrics (optional below) |
+| ygg-other | Atuin | Browser, CloudBeaver, IRC, PostgreSQL, SMTP, Visit, Vaultwarden | acme.sh renewal, SQL, mail queue and application metrics |
+| ygg | Alloy node and cAdvisor remote write | — | Verify live remote host telemetry |
+
+The existing remote-write configuration includes node and Docker telemetry,
+plus an expected Windows exporter sender. The Pleiades Alloy TCP probes run
+only on Pleiades, using the Compose-assigned IPv4 addresses. Offsite services
+and host-networked/batch workloads are deliberately not assigned guessed
+listener ports. No external Traefik or Cloudflare route is added.
+
+37 TCP listeners are covered. If a service is intentionally stopped,
+silence its service-specific alert. Keep the probe list and the corresponding
+missing-telemetry expressions synchronized when adding/removing services.
+A listener is checked every 60 seconds with a five-second timeout.
+
+## Optional authenticated native metrics
+
+Prometheus reads additional scrape definitions from
+`/volume2/docker/prometheus-local/*.yml` (mounted read-only in the container
+at `/etc/prometheus/local`). The directory can be empty. Never commit live
+credentials or copy them into the Git checkout.
+
+Before enabling a job, create the host directory with access restricted to
+Prometheus (UID 1028, GID 100):
+
+```sh
+sudo install -d -o 1028 -g 100 -m 0750 /volume2/docker/prometheus-local
+```
+
+### Uptime Kuma
+
+In Kuma, create a dedicated Prometheus API key. Check that you are not
+breaking any existing basic-auth scrape before creating the first key.
+Store the key in `kuma-metrics-key` under the local directory, readable by
+UID 1028, mode 0600. Create `kuma.yml` alongside it:
+
+```yaml
+---
+- job_name: kuma
+  basic_auth:
+    username: ""
+    password_file: /etc/prometheus/local/kuma-metrics-key
+  static_configs:
+    - targets: ["kuma.ygg.nu:3001"]
+```
+
+This enables the Kuma monitor-down rule; leave it disabled if existing Kuma
+notifications would duplicate alerts. Pending and maintenance monitor status
+are not treated as down.
+
+### Healthchecks
+
+Enable Prometheus metrics on the self-hosted Healthchecks instance if
+required and create a read-only project API key. Use a separate local
+credential file, mode 0600, owned by UID 1028. Create `healthchecks.yml`
+with the actual project UUID and HTTPS origin:
+
+```yaml
+---
+- job_name: healthchecks
+  scheme: https
+  metrics_path: /projects/REPLACE_PROJECT_UUID/metrics/
+  authorization:
+    credentials_file: /etc/prometheus/local/healthchecks-metrics-key
+  static_configs:
+    - targets: ["REPLACE_HEALTHCHECKS_HOST"]
+```
+
+The existing independent heartbeat must remain enabled even if this scrape
+is never configured. Optional jobs get scrape-down alerts after activation,
+but are not treated as expected when deliberately omitted.
+
+### Database and broker metrics
+
+PostgreSQL instances (arr, Atuin, Immich, Keycloak) and MongoDB have TCP
+checks, not database metrics. For query, lock, replication and connection
+health, provision a dedicated least-privilege monitoring user in each
+database and supply credentials to Alloy's postgres/mongodb exporters
+without embedding secrets in Git. MariaDB is offsite and should be
+monitored by an exporter on its own network. Mosquitto/Zigbee2MQTT require
+a broker-authorized exporter or Home Assistant entity metrics; the TCP
+check does not verify publish/subscribe. These credentials and offsite
+network locations have not been assumed or provisioned.
+
+## Alerts and rollout
+
+Alertmanager already sends warning and critical alerts and their resolved
+notifications to the existing Discord receiver. The independent heartbeat
+continues to use its original offsite receiver, and NAS forecast cadence is
+unchanged. No secret or destination is changed.
+
+Deploy the updated OAuth2 Proxy, Atuin, Grafana/Prometheus and Alloy
+configuration before judging new targets. Check configuration and reload
+Prometheus (or recreate it through the deployment system):
+
+```sh
+docker exec prometheus promtool check config /etc/prometheus/prometheus.yml
+docker exec alertmanager amtool check-config /etc/alertmanager/alertmanager.yml
+docker exec alloy alloy validate /etc/alloy/config.alloy
+docker kill --signal=HUP prometheus
+```
+
+The updated bind mounts require recreation of Prometheus on first rollout.
+Restart/reload Alloy and Alertmanager through their deployment system as
+needed. Query these in Prometheus:
+
+- `up == 0` — failed direct or Alloy scrapes.
+- `up{job=~"atuin|grafana|oauth2_proxy|recyclarr"}` — new or corrected jobs.
+- `count(up{job="integrations/tcp_probe"})` — expect 37.
+- `probe_success{job="integrations/tcp_probe"} == 0` — unavailable listeners.
+- `redis_up{job="integrations/redis"}` — backend status for both Redis instances.
+- `ALERTS{alertstate="firing"}` — active alerts.
+
+Use the existing offsite heartbeat and a controlled temporary test alert
+to confirm Discord delivery after rollout. Do not stop a production service
+just to test alerts. Live check results, existing Kuma notification settings,
+metric cardinality and optional credentials are deployment-specific.

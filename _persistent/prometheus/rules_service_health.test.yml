@@ -1,0 +1,101 @@
+---
+rule_files:
+  - rules_alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'probe_success{job="integrations/tcp_probe",service_name="plex",instance="10.4.21.40:32400"}'
+        values: "0x12 1x4"
+      - series: 'probe_success{job="integrations/tcp_probe",service_name="sonarr",instance="10.4.21.56:8989"}'
+        values: "1x17"
+      - series: 'redis_up{job="integrations/redis",instance="rd-immich.ygg.nu:6379"}'
+        values: "0x12 1x4"
+      - series: 'frigate_camera_fps{job="frigate",instance="frigate.ygg.nu:5000",camera_name="bell5s"}'
+        values: "0x12 5x4"
+      - series: 'frigate_detection_enabled{job="frigate",instance="frigate.ygg.nu:5000",camera_name="bell5s"}'
+        values: "1x17"
+      - series: 'frigate_camera_fps{job="frigate",instance="frigate.ygg.nu:5000",camera_name="record_only"}'
+        values: "0x17"
+      - series: 'frigate_detection_enabled{job="frigate",instance="frigate.ygg.nu:5000",camera_name="record_only"}'
+        values: "0x17"
+      - series: 'cloudflared_tunnel_ha_connections{job="cloudflared",instance="pleiades.ygg.nu:60123"}'
+        values: "0x12 4x4"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: YggServicePortUnreachable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: YggServicePortUnreachable
+        exp_alerts:
+          - exp_labels:
+              instance: "10.4.21.40:32400"
+              job: integrations/tcp_probe
+              service_name: plex
+              severity: warning
+            exp_annotations:
+              summary: "TCP listener unavailable for plex (10.4.21.40:32400)"
+              description: "Check the service, its network and listener. A TCP probe does not test application transactions."
+      - eval_time: 7m
+        alertname: YggServicePortUnreachable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: YggRedisUnavailable
+        exp_alerts:
+          - exp_labels:
+              instance: "rd-immich.ygg.nu:6379"
+              job: integrations/redis
+              severity: critical
+            exp_annotations:
+              summary: "Redis is unavailable on rd-immich.ygg.nu:6379"
+      - eval_time: 5m
+        alertname: YggFrigateCameraNoFrames
+        exp_alerts:
+          - exp_labels:
+              camera_name: bell5s
+              instance: "frigate.ygg.nu:5000"
+              job: frigate
+              severity: critical
+            exp_annotations:
+              summary: "Frigate camera bell5s receives no frames"
+      - eval_time: 7m
+        alertname: YggFrigateCameraNoFrames
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: YggCloudflareTunnelDisconnected
+        exp_alerts:
+          - exp_labels:
+              instance: "pleiades.ygg.nu:60123"
+              job: cloudflared
+              severity: critical
+            exp_annotations:
+              summary: "Cloudflare Tunnel has no active HA connections"
+      - eval_time: 7m
+        alertname: YggCloudflareTunnelDisconnected
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'up{job="recyclarr",instance="10.4.21.62:7983"}'
+        values: "1x2 _x40 1"
+      - series: 'up{job="integrations/tcp_probe",service_name="plex",instance="10.4.21.40:32400"}'
+        values: "1x2 _x40 1"
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="YggScrapeTelemetryMissing",job="recyclarr",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="YggScrapeTelemetryMissing",job="recyclarr",alertstate="firing"}'
+        eval_time: 20m
+        exp_samples:
+          - labels: 'ALERTS{alertname="YggScrapeTelemetryMissing",alertstate="firing",job="recyclarr",severity="warning"}'
+            value: 1
+      - expr: 'ALERTS{alertname="YggServiceProbeTelemetryMissing",service_name="plex",alertstate="firing"}'
+        eval_time: 20m
+        exp_samples:
+          - labels: 'ALERTS{alertname="YggServiceProbeTelemetryMissing",alertstate="firing",job="integrations/tcp_probe",service_name="plex",severity="warning"}'
+            value: 1
+      - expr: 'ALERTS{alertname="YggServiceProbeTelemetryMissing",service_name="plex",alertstate="firing"}'
+        eval_time: 22m
+        exp_samples: []
