@@ -7,22 +7,22 @@ The deployment and live metric schemas must still be verified.
 
 ## Coverage by Compose stack
 
-| Stack | Native or existing exporter | TCP-only coverage | Remaining gaps |
-| --- | --- | --- | --- |
-| ebertek | Alloy node and cAdvisor remote write | — | BIND statistics exporter; offsite service checks |
-| tntphoto | — | — | MariaDB, NGINX, WordPress, Healthchecks (optional authenticated scrape below) |
-| ygg-arr | Recyclarr, Unpackerr | Bazarr, Lidarr, PostgreSQL, Prowlarr, Radarr, Requestrr, Sonarr | ARR API and SQL metrics |
-| ygg-birdnet | BirdNET | — | Verify native metric names before functional rules |
-| ygg-core | Cloudflared, Keycloak, OAuth2 Proxy, Traefik, Yggflare | NGINX, PostgreSQL | Autoheal and Cloudflare DDNS: container/log health; SQL metrics |
-| ygg-download | Mousehole | qBittorrent | Gluetun VPN functionality and qBittorrent API metrics |
-| ygg-gramps | Redis via Alloy | Gramps | Celery worker/task health |
-| ygg-hass | Frigate, Home Assistant, InfluxDB | ESPHome, Music Assistant, Alexa skill, Matter, MQTT, Scrypted, Vonage, Zigbee2MQTT | PS5 MQTT and device-level application metrics |
-| ygg-home | — | Books, Picard, Plex, Tautulli, TinyMediaManager | Bjornify, PlexTraktSync, Ofelia, Wolf and Plex API metrics |
-| ygg-immich | Immich API/microservices, Redis via Alloy | ML, PostgreSQL | SQL and ML application-level metrics |
-| ygg-komodo | — | Komodo, MongoDB | MongoDB authenticated exporter |
-| ygg-mon | Alertmanager, Alloy, Grafana, Loki, Prometheus | Kuma, MCP Grafana | Kuma authenticated metrics (optional below) |
-| ygg-other | Atuin | Browser, CloudBeaver, IRC, PostgreSQL, SMTP, Visit, Vaultwarden | acme.sh renewal, SQL, mail queue and application metrics |
-| ygg | Alloy node and cAdvisor remote write | — | Verify live remote host telemetry |
+| Stack        | Native or existing exporter                            | TCP-only coverage                                                                  | Remaining gaps                                                                |
+| ------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| ebertek      | Alloy node and cAdvisor remote write                   | —                                                                                  | BIND statistics exporter; offsite service checks                              |
+| tntphoto     | —                                                      | —                                                                                  | MariaDB, NGINX, WordPress, Healthchecks (optional authenticated scrape below) |
+| ygg-arr      | Recyclarr, Unpackerr                                   | Bazarr, Lidarr, PostgreSQL, Prowlarr, Radarr, Requestrr, Sonarr                    | ARR API and SQL metrics                                                       |
+| ygg-birdnet  | BirdNET                                                | —                                                                                  | Verify native metric names before functional rules                            |
+| ygg-core     | Cloudflared, Keycloak, OAuth2 Proxy, Traefik, Yggflare | NGINX, PostgreSQL                                                                  | Autoheal and Cloudflare DDNS: container/log health; SQL metrics               |
+| ygg-download | Mousehole                                              | qBittorrent                                                                        | Gluetun VPN functionality and qBittorrent API metrics                         |
+| ygg-gramps   | Redis via Alloy                                        | Gramps                                                                             | Celery worker/task health                                                     |
+| ygg-hass     | Frigate, Home Assistant, InfluxDB                      | ESPHome, Music Assistant, Alexa skill, Matter, MQTT, Scrypted, Vonage, Zigbee2MQTT | PS5 MQTT and device-level application metrics                                 |
+| ygg-home     | —                                                      | Books, Picard, Plex, Tautulli, TinyMediaManager                                    | Bjornify, PlexTraktSync, Ofelia, Wolf and Plex API metrics                    |
+| ygg-immich   | Immich API/microservices, Redis via Alloy              | ML, PostgreSQL                                                                     | SQL and ML application-level metrics                                          |
+| ygg-komodo   | —                                                      | Komodo, MongoDB                                                                    | MongoDB authenticated exporter                                                |
+| ygg-mon      | Alertmanager, Alloy, Grafana, Loki, Prometheus         | Kuma, MCP Grafana                                                                  | Kuma authenticated metrics (optional below)                                   |
+| ygg-other    | Atuin                                                  | Browser, CloudBeaver, IRC, PostgreSQL, SMTP, Visit, Vaultwarden                    | acme.sh renewal, SQL, mail queue and application metrics                      |
+| ygg          | Alloy node and cAdvisor remote write                   | —                                                                                  | Verify live remote host telemetry                                             |
 
 The existing remote-write configuration includes node and Docker telemetry,
 plus an expected Windows exporter sender. The Pleiades Alloy TCP probes run
