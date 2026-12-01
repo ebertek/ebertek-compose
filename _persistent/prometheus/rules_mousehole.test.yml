@@ -1,0 +1,278 @@
+---
+rule_files:
+  - rules_alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  # Healthy target, successful contacts and fresh timestamps.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "1+0x40"
+      - series: 'mousehole_last_mam_contact_timestamp_seconds{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "0+60x40"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="ok"}'
+        values: "1+0x40"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="throttled"}'
+        values: "0+0x40"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="rejected"}'
+        values: "0+0x40"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="unreachable"}'
+        values: "0+0x40"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="no-cookie"}'
+        values: "0+0x40"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="pending"}'
+        values: "0+0x40"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: MouseholeDown
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: MouseholeMAMRejected
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: MouseholeMAMUnreachable
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: MouseholeMAMContactStale
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: MouseholeMAMNoCookie
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: MouseholeMAMThrottled
+        exp_alerts: []
+
+  # rejected: respect hold time and clear after recovery.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "1+0x40"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="rejected"}'
+        values: "1+0x5 0+0x34"
+      - series: 'mousehole_last_mam_contact_timestamp_seconds{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "0+60x40"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MouseholeMAMRejected
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MouseholeMAMRejected
+        exp_alerts:
+          - exp_labels:
+              instance: "10.4.21.39:5010"
+              job: "mousehole"
+              result: "rejected"
+              severity: critical
+            exp_annotations:
+              summary: "MAM rejected the Mousehole session on 10.4.21.39:5010"
+              description: "Check the MAM security settings and renew the session cookie if needed."
+      - eval_time: 6m
+        alertname: MouseholeMAMRejected
+        exp_alerts: []
+
+  # unreachable: respect hold time and clear after recovery.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "1+0x40"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="unreachable"}'
+        values: "1+0x15 0+0x24"
+      - series: 'mousehole_last_mam_contact_timestamp_seconds{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "0+60x40"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: MouseholeMAMUnreachable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: MouseholeMAMUnreachable
+        exp_alerts:
+          - exp_labels:
+              instance: "10.4.21.39:5010"
+              job: "mousehole"
+              result: "unreachable"
+              severity: warning
+            exp_annotations:
+              summary: "Mousehole cannot reach MAM on 10.4.21.39:5010"
+              description: "Check Gluetun VPN connectivity, DNS and MAM availability."
+      - eval_time: 16m
+        alertname: MouseholeMAMUnreachable
+        exp_alerts: []
+
+  # no-cookie: respect hold time and clear after recovery.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "1+0x40"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="no-cookie"}'
+        values: "1+0x5 0+0x34"
+      - series: 'mousehole_last_mam_contact_timestamp_seconds{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "0+60x40"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MouseholeMAMNoCookie
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MouseholeMAMNoCookie
+        exp_alerts:
+          - exp_labels:
+              instance: "10.4.21.39:5010"
+              job: "mousehole"
+              result: "no-cookie"
+              severity: critical
+            exp_annotations:
+              summary: "Mousehole has no MAM session cookie on 10.4.21.39:5010"
+              description: "Configure a valid MAM session cookie in Mousehole."
+      - eval_time: 6m
+        alertname: MouseholeMAMNoCookie
+        exp_alerts: []
+
+  # throttled: respect hold time and clear after recovery.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "1+0x40"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="throttled"}'
+        values: "1+0x30 0+0x9"
+      - series: 'mousehole_last_mam_contact_timestamp_seconds{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "0+60x40"
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: MouseholeMAMThrottled
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: MouseholeMAMThrottled
+        exp_alerts:
+          - exp_labels:
+              instance: "10.4.21.39:5010"
+              job: "mousehole"
+              result: "throttled"
+              severity: warning
+            exp_annotations:
+              summary: "MAM is throttling Mousehole on 10.4.21.39:5010"
+              description: "Check MAM rate limits and the Mousehole update interval."
+      - eval_time: 31m
+        alertname: MouseholeMAMThrottled
+        exp_alerts: []
+
+  # Scrape failure suppresses stale MAM samples and avoids generic duplicate.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "0+0x35 1+0x4"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="rejected"}'
+        values: "1+0x40"
+      - series: 'mousehole_last_mam_contact_timestamp_seconds{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "0+0x40"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MouseholeDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MouseholeDown
+        exp_alerts:
+          - exp_labels:
+              instance: "10.4.21.39:5010"
+              job: "mousehole"
+              severity: warning
+            exp_annotations:
+              summary: "Mousehole scrape failed on 10.4.21.39:5010"
+              description: "Check Mousehole, Gluetun and Prometheus target connectivity."
+      - eval_time: 35m
+        alertname: MouseholeDown
+        exp_alerts:
+          - exp_labels:
+              instance: "10.4.21.39:5010"
+              job: "mousehole"
+              severity: warning
+            exp_annotations:
+              summary: "Mousehole scrape failed on 10.4.21.39:5010"
+              description: "Check Mousehole, Gluetun and Prometheus target connectivity."
+      - eval_time: 36m
+        alertname: MouseholeDown
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: MouseholeMAMRejected
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: MouseholeMAMContactStale
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: YggScrapeTargetDown
+        exp_alerts: []
+
+  # Old timestamp fires at 20 minutes, then clears on a fresh contact.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "1+0x25"
+      - series: 'mousehole_last_mam_contact_timestamp_seconds{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "0+0x20 1260+60x4"
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: MouseholeMAMContactStale
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MouseholeMAMContactStale
+        exp_alerts:
+          - exp_labels:
+              instance: "10.4.21.39:5010"
+              job: "mousehole"
+              severity: warning
+            exp_annotations:
+              summary: "No recent Mousehole MAM contact on 10.4.21.39:5010"
+              description: "Check the automatic update task and MAM connectivity; no contact has been recorded in 20 minutes."
+      - eval_time: 21m
+        alertname: MouseholeMAMContactStale
+        exp_alerts: []
+
+  # No timestamp before the first MAM contact; wait 20 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "1+0x25"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="pending"}'
+        values: "1+0x20 0+0x4"
+      - series: 'mousehole_last_mam_contact_timestamp_seconds{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "_x20 1260+60x4"
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: MouseholeMAMContactStale
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MouseholeMAMContactStale
+        exp_alerts:
+          - exp_labels:
+              instance: "10.4.21.39:5010"
+              job: "mousehole"
+              severity: warning
+            exp_annotations:
+              summary: "No recent Mousehole MAM contact on 10.4.21.39:5010"
+              description: "Check the automatic update task and MAM connectivity; no contact has been recorded in 20 minutes."
+      - eval_time: 21m
+        alertname: MouseholeMAMContactStale
+        exp_alerts: []
+
+  # Missing cookie already has a dedicated alert; do not duplicate it.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mousehole",instance="10.4.21.39:5010"}'
+        values: "1+0x25"
+      - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="no-cookie"}'
+        values: "1+0x25"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: MouseholeMAMNoCookie
+        exp_alerts:
+          - exp_labels:
+              instance: "10.4.21.39:5010"
+              job: "mousehole"
+              result: "no-cookie"
+              severity: critical
+            exp_annotations:
+              summary: "Mousehole has no MAM session cookie on 10.4.21.39:5010"
+              description: "Configure a valid MAM session cookie in Mousehole."
+      - eval_time: 25m
+        alertname: MouseholeMAMContactStale
+        exp_alerts: []
