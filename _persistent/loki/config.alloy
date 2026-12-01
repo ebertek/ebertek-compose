@@ -344,6 +344,50 @@ prometheus.scrape "ygg_tcp" {
   forward_to      = [prometheus.remote_write.local.receiver]
 }
 
+// Read-only Gluetun health status, not its authenticated control server.
+prometheus.exporter.blackbox "gluetun_health" {
+  config = "{ modules: { http_health: { prober: http, timeout: 5s, http: { valid_status_codes: [200] } } } }"
+
+  target {
+    name    = "gluetun"
+    address = "http://10.4.21.39:9999/"
+    module  = "http_health"
+    labels  = { "service_name" = "gluetun" }
+  }
+}
+
+discovery.relabel "gluetun_health" {
+  targets = prometheus.exporter.blackbox.gluetun_health.targets
+
+  rule {
+    target_label = "__tmp_alloy_host"
+    replacement  = sys.env("ALLOY_HOST")
+  }
+
+  rule {
+    source_labels = ["__tmp_alloy_host"]
+    regex         = "pleiades"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__param_target"]
+    target_label  = "instance"
+  }
+
+  rule {
+    target_label = "job"
+    replacement  = "integrations/gluetun_health"
+  }
+}
+
+prometheus.scrape "gluetun_health" {
+  scrape_interval = "60s"
+  scrape_timeout  = "10s"
+  targets         = discovery.relabel.gluetun_health.output
+  forward_to      = [prometheus.remote_write.local.receiver]
+}
+
 discovery.relabel "metrics_integrations_node" {
   targets = prometheus.exporter.unix.node.targets
 

@@ -1,0 +1,115 @@
+// Optional, Pleiades only. Use with the main config; never load by default.
+// Each DSN file contains one URL with a dedicated monitoring login.
+local.file "pg_arr_dsn" {
+  filename  = "/run/monitoring-secrets/pg-arr.dsn"
+  is_secret = true
+}
+
+prometheus.exporter.postgres "pg_arr" {
+  data_source_names = [string.trim_space(local.file.pg_arr_dsn.content)]
+}
+
+discovery.relabel "pg_arr" {
+  targets = prometheus.exporter.postgres.pg_arr.targets
+
+  rule {
+    target_label = "instance"
+    replacement  = "pg-arr.ygg.nu:5432"
+  }
+}
+
+local.file "pg_atuin_dsn" {
+  filename  = "/run/monitoring-secrets/pg-atuin.dsn"
+  is_secret = true
+}
+
+prometheus.exporter.postgres "pg_atuin" {
+  data_source_names = [string.trim_space(local.file.pg_atuin_dsn.content)]
+}
+
+discovery.relabel "pg_atuin" {
+  targets = prometheus.exporter.postgres.pg_atuin.targets
+
+  rule {
+    target_label = "instance"
+    replacement  = "pg-atuin.ygg.nu:5432"
+  }
+}
+
+local.file "pg_immich_dsn" {
+  filename  = "/run/monitoring-secrets/pg-immich.dsn"
+  is_secret = true
+}
+
+prometheus.exporter.postgres "pg_immich" {
+  data_source_names = [string.trim_space(local.file.pg_immich_dsn.content)]
+}
+
+discovery.relabel "pg_immich" {
+  targets = prometheus.exporter.postgres.pg_immich.targets
+
+  rule {
+    target_label = "instance"
+    replacement  = "pg-immich.ygg.nu:5432"
+  }
+}
+
+local.file "pg_keycloak_dsn" {
+  filename  = "/run/monitoring-secrets/pg-keycloak.dsn"
+  is_secret = true
+}
+
+prometheus.exporter.postgres "pg_keycloak" {
+  data_source_names = [string.trim_space(local.file.pg_keycloak_dsn.content)]
+}
+
+discovery.relabel "pg_keycloak" {
+  targets = prometheus.exporter.postgres.pg_keycloak.targets
+
+  rule {
+    target_label = "instance"
+    replacement  = "pg-keycloak.ygg.nu:5432"
+  }
+}
+
+prometheus.scrape "ygg_postgres" {
+  job_name = "integrations/postgres"
+  targets = array.concat(
+    discovery.relabel.pg_arr.output,
+    discovery.relabel.pg_atuin.output,
+    discovery.relabel.pg_immich.output,
+    discovery.relabel.pg_keycloak.output,
+  )
+  scrape_interval = "60s"
+  scrape_timeout  = "20s"
+  forward_to      = [prometheus.remote_write.local.receiver]
+}
+
+local.file "mongodb_dsn" {
+  filename  = "/run/monitoring-secrets/mongo.dsn"
+  is_secret = true
+}
+
+prometheus.exporter.mongodb "ygg_mongo" {
+  mongodb_uri     = string.trim_space(local.file.mongodb_dsn.content)
+  collect_all     = false
+  compatible_mode = false
+  direct_connect  = true
+}
+
+discovery.relabel "ygg_mongo" {
+  targets = prometheus.exporter.mongodb.ygg_mongo.targets
+
+  rule {
+    target_label = "instance"
+    replacement  = "mongo.ygg.nu:27017"
+  }
+}
+
+prometheus.scrape "ygg_mongodb" {
+  job_name        = "integrations/mongodb"
+  targets         = discovery.relabel.ygg_mongo.output
+  scrape_interval = "60s"
+  scrape_timeout  = "20s"
+  forward_to      = [prometheus.remote_write.local.receiver]
+}

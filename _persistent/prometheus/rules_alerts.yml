@@ -3,7 +3,7 @@ groups:
   - name: ygg_telemetry
     rules:
       - alert: YggScrapeTargetDown
-        expr: up{job!="mousehole"} == 0
+        expr: up{job!="mousehole",job!="integrations/tcp_probe",job!="integrations/gluetun_health"} == 0
         for: 10m
         labels:
           severity: warning
@@ -355,11 +355,32 @@ groups:
           summary: "TCP listener unavailable for {{ $labels.service_name }} ({{ $labels.instance }})"
           description: "Check the service, its network and listener. A TCP probe does not test application transactions."
 
+      - alert: YggServiceProbePipelineUnavailable
+        expr: >-
+          absent_over_time(up{job="integrations/tcp_probe"}[15m])
+          or (max by (job) (up{job="integrations/tcp_probe"}) == 0)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "TCP monitoring pipeline unavailable"
+          description: "All TCP scrape telemetry is missing or every exporter scrape is failing. Check Alloy and remote write before investigating individual services."
+
+      - alert: YggServiceProbeScrapeFailed
+        expr: >-
+          (up{job="integrations/tcp_probe"} == 0)
+          and on () (max(up{job="integrations/tcp_probe"}) == 1)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TCP exporter scrape failed for {{ $labels.service_name }} ({{ $labels.instance }})"
+
       # An absent series is different from a failed connection. Each expected
       # service is checked independently, including a removed probe target.
       - alert: YggServiceProbeTelemetryMissing
         expr: >-
-          absent_over_time(up{job="integrations/tcp_probe",service_name="bazarr"}[15m])
+          (absent_over_time(up{job="integrations/tcp_probe",service_name="bazarr"}[15m])
           or absent_over_time(up{job="integrations/tcp_probe",service_name="books"}[15m])
           or absent_over_time(up{job="integrations/tcp_probe",service_name="browser"}[15m])
           or absent_over_time(up{job="integrations/tcp_probe",service_name="dbeaver"}[15m])
@@ -395,7 +416,8 @@ groups:
           or absent_over_time(up{job="integrations/tcp_probe",service_name="visit"}[15m])
           or absent_over_time(up{job="integrations/tcp_probe",service_name="vonage"}[15m])
           or absent_over_time(up{job="integrations/tcp_probe",service_name="vw"}[15m])
-          or absent_over_time(up{job="integrations/tcp_probe",service_name="zigbee2mqtt"}[15m])
+          or absent_over_time(up{job="integrations/tcp_probe",service_name="zigbee2mqtt"}[15m]))
+          and on () (max(up{job="integrations/tcp_probe"}) == 1)
         for: 2m
         labels:
           severity: warning
@@ -405,6 +427,44 @@ groups:
 
   - name: ygg_application_health
     rules:
+      - alert: YggGluetunVPNUnhealthy
+        expr: >-
+          (probe_success{job="integrations/gluetun_health"} == 0)
+          and on (job, instance) (up{job="integrations/gluetun_health"} == 1)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Gluetun VPN health endpoint is unhealthy or unreachable"
+          description: "Check the Gluetun healthcheck and VPN connectivity; this does not verify the public exit IP."
+
+      - alert: YggGluetunHealthTelemetryMissing
+        expr: >-
+          absent_over_time(up{job="integrations/gluetun_health"}[15m])
+          or (up{job="integrations/gluetun_health"} == 0)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Gluetun VPN health probe telemetry unavailable"
+
+      # Authenticated exporters are opt-in. No absent-series alarms until enabled.
+      - alert: YggPostgresUnavailable
+        expr: pg_up{job="integrations/postgres"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL exporter cannot connect to {{ $labels.instance }}"
+
+      - alert: YggMongoDBUnavailable
+        expr: mongodb_up{job="integrations/mongodb"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MongoDB exporter cannot connect to {{ $labels.instance }}"
+
       - alert: YggRedisUnavailable
         expr: redis_up{job="integrations/redis"} == 0
         for: 5m

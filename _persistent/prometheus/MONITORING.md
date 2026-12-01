@@ -139,13 +139,27 @@ docker exec alloy alloy validate /etc/alloy/config.alloy
 docker kill --signal=HUP prometheus
 ```
 
-Restart/reload Alloy and Alertmanager through their deployment system as
-needed. Query these in Prometheus:
+Komodo tracks the Alloy, Alertmanager and Prometheus configuration files in
+`komodo/resources.toml` and restarts the affected services on changes once the
+resource sync is applied. For manual updates, validate all three configurations
+above before signaling the processes:
+
+```sh
+docker kill --signal=HUP alloy
+docker kill --signal=HUP alertmanager
+docker kill --signal=HUP prometheus
+```
+
+The Pleiades Alloy reload is essential: a bind mount update alone does not
+activate a new Alloy graph. Offsite Alloy uses host-local configuration files
+and is not changed by this Komodo tracking. Query these in Prometheus:
 
 - `up == 0` — failed direct or Alloy scrapes.
 - `up{job=~"atuin|grafana|oauth2_proxy|recyclarr"}` — new or corrected jobs.
 - `count(up{job="integrations/tcp_probe"})` — expect 37.
 - `probe_success{job="integrations/tcp_probe"} == 0` — unavailable listeners.
+- `probe_success{job="integrations/gluetun_health"}` — VPN health HTTP probe; expect 1.
+- `up{job="integrations/gluetun_health"}` — expect 1.
 - `redis_up{job="integrations/redis"}` — backend status for both Redis instances.
 - `ALERTS{alertstate="firing"}` — active alerts.
 
@@ -153,3 +167,23 @@ Use the existing offsite heartbeat and a controlled temporary test alert
 to confirm Discord delivery after rollout. Do not stop a production service
 just to test alerts. Live check results, existing Kuma notification settings,
 metric cardinality and optional credentials are deployment-specific.
+
+## Correlated alerts and Gluetun
+
+Complete loss of TCP scrape status for 15 minutes (plus 2-minute hold), or
+all current TCP exporter scrapes failing for 2 minutes, triggers one
+critical pipeline alert. Per-service missing/scrape-failed alerts require
+at least one current healthy TCP exporter scrape. This does not suppress
+ordinary service connection failures when the exporter is healthy.
+
+Gluetun exposes its read-only HTTP health server on port 9999 on its
+existing LAN address. It does not expose its control API or add a public
+route. The existing LAN qBittorrent and Mousehole listener ports remain
+allowed; VPN input and kill-switch configuration are unchanged.
+Recreating Gluetun can interrupt downloads. Redeploy the download stack
+including its namespace-sharing qBittorrent and Mousehole containers
+and verify their health and VPN connectivity after the rollout.
+
+For additional authenticated exporters, see
+[optional exporter setup](OPTIONAL_EXPORTERS.md). No credentials or extra
+exporter containers are required for the default deployment.

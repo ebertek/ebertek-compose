@@ -92,7 +92,9 @@ services:
       <<: *env
       BLOCK_MALICIOUS: "off"
       DNS_UNBLOCK_HOSTNAMES: "cloudflare.com,t.myanonamouse.net,t.ncore.sh,sptracker.cc,superbits.org,tracker.superbits.org"
+      FIREWALL_INPUT_PORTS: "8080,5010,9999"
       FIREWALL_VPN_INPUT_PORTS: "56213"
+      HEALTH_SERVER_ADDRESS: "0.0.0.0:9999"
       SERVER_CITIES: "Gothenburg"
       UPDATER_PERIOD: "24h"
       VPN_SERVICE_PROVIDER: "mullvad"
