@@ -38,6 +38,9 @@ tests:
         alertname: MouseholeMAMContactStale
         exp_alerts: []
       - eval_time: 40m
+        alertname: MouseholeMAMContactMissing
+        exp_alerts: []
+      - eval_time: 40m
         alertname: MouseholeMAMNoCookie
         exp_alerts: []
       - eval_time: 40m
@@ -198,6 +201,9 @@ tests:
       - eval_time: 35m
         alertname: MouseholeMAMContactStale
         exp_alerts: []
+      - eval_time: 35m
+        alertname: MouseholeMAMContactMissing
+        exp_alerts: []
       - eval_time: 15m
         alertname: YggScrapeTargetDown
         exp_alerts: []
@@ -238,10 +244,10 @@ tests:
         values: "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1260+60x4"
     alert_rule_test:
       - eval_time: 19m
-        alertname: MouseholeMAMContactStale
+        alertname: MouseholeMAMContactMissing
         exp_alerts: []
       - eval_time: 20m
-        alertname: MouseholeMAMContactStale
+        alertname: MouseholeMAMContactMissing
         exp_alerts:
           - exp_labels:
               instance: "10.4.21.39:5010"
@@ -251,7 +257,7 @@ tests:
               summary: "No recent Mousehole MAM contact on 10.4.21.39:5010"
               description: "Check the automatic update task and MAM connectivity; no contact has been recorded in 20 minutes."
       - eval_time: 21m
-        alertname: MouseholeMAMContactStale
+        alertname: MouseholeMAMContactMissing
         exp_alerts: []
 
   # Missing cookie already has a dedicated alert; do not duplicate it.
@@ -274,5 +280,5 @@ tests:
               summary: "Mousehole has no MAM session cookie on 10.4.21.39:5010"
               description: "Configure a valid MAM session cookie in Mousehole."
       - eval_time: 25m
-        alertname: MouseholeMAMContactStale
+        alertname: MouseholeMAMContactMissing
         exp_alerts: []
