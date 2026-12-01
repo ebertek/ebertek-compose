@@ -33,6 +33,8 @@ secrets:
     file: pg-passwd.txt
   pg-user:
     file: pg-user.txt
+  recyclarr-api-key:
+    file: recyclarr-api-key.txt
   unpackerr-metrics-key:
     file: unpackerr-metrics-key.txt
 
@@ -304,13 +306,7 @@ services:
           memory: "16M"
     environment:
       <<: [*env, *env-arr]
-      RECYCLARR_CREATE_CONFIG: "true"
-    healthcheck:
-      interval: 1m
-      retries: 3
-      start_period: 30s
-      test: ["CMD-SHELL", "recyclarr --version >/dev/null 2>&1 || exit 1"]
-      timeout: 5s
+      RECYCLARR_API_KEY_FILE: "/run/secrets/recyclarr-api-key"
     hostname: recyclarr
     image: "ghcr.io/recyclarr/recyclarr:9.0.0"
     mac_address: "0e:be:00:da:00:62"
@@ -320,6 +316,8 @@ services:
         ipv6_address: fd0e:be00:da00:20:421::62
     profiles:
       - nfs
+    secrets:
+      - recyclarr-api-key
     security_opt: ["no-new-privileges:true"]
     user: 1028:100
     volumes:
