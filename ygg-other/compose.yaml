@@ -85,6 +85,9 @@ services:
     environment:
       <<: *env
       ATUIN_HOST: "0.0.0.0"
+      ATUIN_METRICS__ENABLE: "true"
+      ATUIN_METRICS__HOST: "0.0.0.0"
+      ATUIN_METRICS__PORT: "9001"
       ATUIN_OPEN_REGISTRATION: "false"
       RUST_LOG: "info,atuin_server=debug"
     hostname: atuin

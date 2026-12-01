@@ -87,10 +87,33 @@ jobs:
           image="docker.io/prom/prometheus:v3.16.0"
           docker run --rm --entrypoint /bin/promtool \
             -v "$PWD:/rules:ro" -w /rules "$image" \
+            check config --syntax-only prometheus.yml
+          docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD:/rules:ro" -w /rules "$image" \
             check rules rules_alerts.yml rules_compat.yml
           docker run --rm --entrypoint /bin/promtool \
             -v "$PWD:/rules:ro" -w /rules "$image" \
             test rules rules_*.test.yml
+
+  alloy-config:
+    name: Alloy configuration
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate Alloy configuration
+        run: |
+          docker run --rm --entrypoint /bin/alloy \
+            -e ALLOY_HOST=pleiades \
+            -e ALLOY_DEPLOY_MODE=docker \
+            -e PROM_URL=http://prometheus:9090/api/v1/write \
+            -e LOKI_URL=http://loki:3100/loki/api/v1/push \
+            -v "$PWD/_persistent/loki:/etc/alloy:ro" \
+            docker.io/grafana/alloy:v1.22.0 validate /etc/alloy/config.alloy
 
   renovate-config:
     name: Renovate configuration

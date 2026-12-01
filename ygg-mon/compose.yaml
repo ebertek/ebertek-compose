@@ -190,6 +190,7 @@ services:
       GF_AUTH_GENERIC_OAUTH_SIGNOUT_REDIRECT_URL: "https://keycloak.ebi.nu/realms/ygg/protocol/openid-connect/logout?post_logout_redirect_uri=https%3A%2F%2Fgrafana.ebi.nu%2Flogin"
       GF_AUTH_GENERIC_OAUTH_USE_REFRESH_TOKEN: "true"
       GF_FEATURE_TOGGLES_ENABLE: "provisioning,kubernetesDashboards"
+      GF_METRICS_ENABLED: "true"
       GF_SERVER_DOMAIN: "grafana.ebi.nu"
       GF_SERVER_HTTP_PORT: "3000"
       GF_SERVER_PROTOCOL: "http"
@@ -407,3 +408,4 @@ services:
       - *tz
       - "/volume2/docker/prometheus:/prometheus"
       - "../_persistent/prometheus:/etc/prometheus:ro"
+      - "/volume2/docker/prometheus-local:/etc/prometheus/local:ro"

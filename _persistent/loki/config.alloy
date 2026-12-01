@@ -46,6 +46,304 @@ prometheus.scrape "redis" {
   forward_to = [prometheus.remote_write.local.receiver]
 }
 
+// TCP reachability for services without a configured native metrics endpoint.
+// This shared config runs on other hosts too; only Pleiades scrapes these targets.
+// Use Compose-assigned addresses to avoid dependence on LAN DNS for this check.
+prometheus.exporter.blackbox "ygg_tcp" {
+  config = "{ modules: { tcp_connect: { prober: tcp, timeout: 5s } } }"
+
+  target {
+    name    = "bazarr"
+    address = "10.4.21.57:6767"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "bazarr" }
+  }
+
+  target {
+    name    = "books"
+    address = "10.4.21.59:8083"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "books" }
+  }
+
+  target {
+    name    = "browser"
+    address = "10.4.21.79:3000"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "browser" }
+  }
+
+  target {
+    name    = "dbeaver"
+    address = "10.4.21.43:8978"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "dbeaver" }
+  }
+
+  target {
+    name    = "download"
+    address = "10.4.21.39:8080"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "download" }
+  }
+
+  target {
+    name    = "esphome"
+    address = "10.4.21.71:6052"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "esphome" }
+  }
+
+  target {
+    name    = "gramps"
+    address = "10.4.21.87:5000"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "gramps" }
+  }
+
+  target {
+    name    = "immich-machine-learning"
+    address = "10.4.21.49:3003"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "immich-machine-learning" }
+  }
+
+  target {
+    name    = "irc"
+    address = "10.4.21.45:9000"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "irc" }
+  }
+
+  target {
+    name    = "komodo"
+    address = "10.4.21.47:9120"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "komodo" }
+  }
+
+  target {
+    name    = "kuma"
+    address = "10.4.21.86:3001"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "kuma" }
+  }
+
+  target {
+    name    = "lidarr"
+    address = "10.4.21.58:8686"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "lidarr" }
+  }
+
+  target {
+    name    = "mass"
+    address = "10.4.21.65:8095"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "mass" }
+  }
+
+  target {
+    name    = "mass-alexa"
+    address = "10.4.21.74:5000"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "mass-alexa" }
+  }
+
+  target {
+    name    = "matter-server"
+    address = "10.4.21.66:5580"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "matter-server" }
+  }
+
+  target {
+    name    = "mcp-grafana"
+    address = "10.4.21.103:8000"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "mcp-grafana" }
+  }
+
+  target {
+    name    = "mongo"
+    address = "10.4.21.98:27017"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "mongo" }
+  }
+
+  target {
+    name    = "mosquitto"
+    address = "10.4.21.67:1883"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "mosquitto" }
+  }
+
+  target {
+    name    = "nginx"
+    address = "10.4.21.101:80"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "nginx" }
+  }
+
+  target {
+    name    = "pg-arr"
+    address = "10.4.21.42:5432"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "pg-arr" }
+  }
+
+  target {
+    name    = "pg-atuin"
+    address = "10.4.21.85:5432"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "pg-atuin" }
+  }
+
+  target {
+    name    = "pg-immich"
+    address = "10.4.21.51:5432"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "pg-immich" }
+  }
+
+  target {
+    name    = "pg-keycloak"
+    address = "10.4.21.90:5432"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "pg-keycloak" }
+  }
+
+  target {
+    name    = "picard"
+    address = "10.4.21.100:5800"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "picard" }
+  }
+
+  target {
+    name    = "plex"
+    address = "10.4.21.40:32400"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "plex" }
+  }
+
+  target {
+    name    = "prowlarr"
+    address = "10.4.21.54:9696"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "prowlarr" }
+  }
+
+  target {
+    name    = "radarr"
+    address = "10.4.21.55:7878"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "radarr" }
+  }
+
+  target {
+    name    = "requestrr"
+    address = "10.4.21.61:4545"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "requestrr" }
+  }
+
+  target {
+    name    = "scrypted"
+    address = "10.4.21.76:11080"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "scrypted" }
+  }
+
+  target {
+    name    = "smtp"
+    address = "10.4.21.60:25"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "smtp" }
+  }
+
+  target {
+    name    = "sonarr"
+    address = "10.4.21.56:8989"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "sonarr" }
+  }
+
+  target {
+    name    = "tautulli"
+    address = "10.4.21.41:8181"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "tautulli" }
+  }
+
+  target {
+    name    = "tmm"
+    address = "10.4.21.53:4000"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "tmm" }
+  }
+
+  target {
+    name    = "visit"
+    address = "10.4.21.102:3000"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "visit" }
+  }
+
+  target {
+    name    = "vonage"
+    address = "10.4.21.73:3000"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "vonage" }
+  }
+
+  target {
+    name    = "vw"
+    address = "10.4.21.46:80"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "vw" }
+  }
+
+  target {
+    name    = "zigbee2mqtt"
+    address = "10.4.21.69:8099"
+    module  = "tcp_connect"
+    labels  = { "service_name" = "zigbee2mqtt" }
+  }
+}
+
+discovery.relabel "ygg_tcp" {
+  targets = prometheus.exporter.blackbox.ygg_tcp.targets
+
+  rule {
+    target_label = "__tmp_alloy_host"
+    replacement  = sys.env("ALLOY_HOST")
+  }
+
+  rule {
+    source_labels = ["__tmp_alloy_host"]
+    regex         = "pleiades"
+    action        = "keep"
+  }
+
+  rule {
+    target_label = "job"
+    replacement  = "integrations/tcp_probe"
+  }
+
+  rule {
+    source_labels = ["__param_target"]
+    target_label  = "instance"
+  }
+}
+
+prometheus.scrape "ygg_tcp" {
+  scrape_interval = "60s"
+  scrape_timeout  = "10s"
+  targets         = discovery.relabel.ygg_tcp.output
+  forward_to      = [prometheus.remote_write.local.receiver]
+}
+
 discovery.relabel "metrics_integrations_node" {
   targets = prometheus.exporter.unix.node.targets
 
