@@ -465,6 +465,38 @@ groups:
         annotations:
           summary: "MongoDB exporter cannot connect to {{ $labels.instance }}"
 
+      - alert: YggArrApplicationUnavailable
+        expr: '{job="exportarr",__name__=~"(lidarr|prowlarr|radarr|sonarr)_system_status"} == 0'
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ARR application API unavailable for {{ $labels.service_name }}"
+
+      - alert: YggArrApplicationHealthIssue
+        expr: >-
+          sum by (job, instance, service_name) (
+            {job="exportarr",__name__=~"(lidarr|prowlarr|radarr|sonarr)_system_health_issues",type="error"}
+          ) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ARR application reports health errors for {{ $labels.service_name }}"
+
+      # The selected Mosquitto exporter can continue serving cached metrics
+      # after losing the broker. Uptime should advance while $SYS is received.
+      - alert: YggMosquittoTelemetryStale
+        expr: >-
+          ((up{job="mosquitto"} == 1) unless on (job, instance) broker_uptime{job="mosquitto"})
+          or ((changes(broker_uptime{job="mosquitto"}[5m]) == 0)
+          and on (job, instance) (up{job="mosquitto"} == 1))
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mosquitto exporter is not receiving fresh broker uptime on {{ $labels.instance }}"
+
       - alert: YggRedisUnavailable
         expr: redis_up{job="integrations/redis"} == 0
         for: 5m

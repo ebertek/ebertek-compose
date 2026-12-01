@@ -34,18 +34,16 @@ The optional Alloy configuration uses limited collectors and no collection
 discovery. Add further privileges only if a verified collector needs them.
 
 Create `/volume2/docker/alloy-monitoring-secrets` with restricted access.
-Store five files, readable by the Alloy container user and no other
+Store five files without trailing newlines, readable by the Alloy container user and no other
 unprivileged user. Use unique passwords, percent-encoded where required
 by the URI syntax; use the actual database TLS policy (prefer TLS when
 configured). The following are placeholders, not actual credentials:
 
-| File | URI template |
-| --- | --- |
-| pg-arr.dsn | postgresql://ygg_monitor:PASSWORD@pg-arr.ygg.nu:5432/postgres |
-| pg-atuin.dsn | postgresql://ygg_monitor:PASSWORD@pg-atuin.ygg.nu:5432/postgres |
-| pg-immich.dsn | postgresql://ygg_monitor:PASSWORD@pg-immich.ygg.nu:5432/postgres |
-| pg-keycloak.dsn | postgresql://ygg_monitor:PASSWORD@pg-keycloak.ygg.nu:5432/postgres |
-| mongo.dsn | mongodb://ygg_monitor:PASSWORD@mongo.ygg.nu:27017/admin?authSource=admin |
+- `pg-arr.dsn`: `postgresql://ygg_monitor:PASSWORD@pg-arr.ygg.nu:5432/postgres`
+- `pg-atuin.dsn`: `postgresql://ygg_monitor:PASSWORD@pg-atuin.ygg.nu:5432/postgres`
+- `pg-immich.dsn`: `postgresql://ygg_monitor:PASSWORD@pg-immich.ygg.nu:5432/postgres`
+- `pg-keycloak.dsn`: `postgresql://ygg_monitor:PASSWORD@pg-keycloak.ygg.nu:5432/postgres`
+- `mongo.dsn`: `mongodb://ygg_monitor:PASSWORD@mongo.ygg.nu:27017/admin?authSource=admin`
 
 The ready-to-adapt [database Alloy file](optional/database.alloy) lives
 outside the currently loaded directory. Once all five DSNs are ready,
@@ -122,8 +120,10 @@ in MONITORING.md. Do not add a new public ingress route.
 ```
 
 Verify authenticated application metrics as well as `up`; a working
-exporter listener alone is not proof of API access. Inspect the emitted
-per-app error and queue metrics before enabling additional semantic alerts.
+exporter listener alone is not proof of API access. The default rules include API availability and reported health-error alerts
+for Lidarr, Prowlarr, Radarr and Sonarr, based on the v2.3.0 source and test
+fixtures. Bazarr uses different metrics. Inspect queue and Bazarr metrics
+before adding further alerts.
 [Exportarr documentation](https://github.com/onedr0p/exportarr/tree/v2.3.0).
 
 ## Mosquitto
@@ -151,8 +151,9 @@ Add the following optional scrape:
 ```
 
 Verify that broker statistics are actually returned and remain fresh.
-Generic scrape failure alerting is already enabled. Broker-specific
-thresholds and stale-statistics alarms require live metric verification.
+Generic scrape failure alerting is already enabled. A broker telemetry
+alert also checks for missing or nonadvancing `broker_uptime`, based on
+this exporter's implementation. Verify that metric with the pinned image.
 [Exporter documentation](https://github.com/rommelandrea/mosquitto-exporter).
 
 ## Activation and limitations

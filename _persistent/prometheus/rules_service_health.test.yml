@@ -172,3 +172,71 @@ tests:
       - eval_time: 7m
         alertname: YggGluetunVPNUnhealthy
         exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'up{job="integrations/tcp_probe",service_name="plex",instance="10.4.21.40:32400"}'
+        values: "0x25"
+      - series: 'up{job="integrations/tcp_probe",service_name="sonarr",instance="10.4.21.56:8989"}'
+        values: "1x25"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: YggServiceProbePipelineUnavailable
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: YggServiceProbeScrapeFailed
+        exp_alerts:
+          - exp_labels:
+              instance: "10.4.21.40:32400"
+              job: integrations/tcp_probe
+              service_name: plex
+              severity: warning
+            exp_annotations:
+              summary: "TCP exporter scrape failed for plex (10.4.21.40:32400)"
+
+  - interval: 30s
+    input_series:
+      - series: 'sonarr_system_status{job="exportarr",instance="exportarr-sonarr:9707",service_name="sonarr"}'
+        values: "0x12 1x25"
+      - series: 'radarr_system_health_issues{job="exportarr",instance="exportarr-radarr:9707",service_name="radarr",type="error",source="Test"}'
+        values: "1x36"
+      - series: 'up{job="mosquitto",instance="mosquitto-exporter:9234"}'
+        values: "1x36"
+      - series: 'broker_uptime{job="mosquitto",instance="mosquitto-exporter:9234"}'
+        values: "60x12 90+30x23"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: YggArrApplicationUnavailable
+        exp_alerts:
+          - exp_labels:
+              instance: "exportarr-sonarr:9707"
+              job: exportarr
+              service_name: sonarr
+              severity: warning
+            exp_annotations:
+              summary: "ARR application API unavailable for sonarr"
+      - eval_time: 7m
+        alertname: YggArrApplicationUnavailable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: YggArrApplicationHealthIssue
+        exp_alerts:
+          - exp_labels:
+              instance: "exportarr-radarr:9707"
+              job: exportarr
+              service_name: radarr
+              severity: warning
+            exp_annotations:
+              summary: "ARR application reports health errors for radarr"
+      - eval_time: 5m
+        alertname: YggMosquittoTelemetryStale
+        exp_alerts:
+          - exp_labels:
+              instance: "mosquitto-exporter:9234"
+              job: mosquitto
+              severity: warning
+            exp_annotations:
+              summary: "Mosquitto exporter is not receiving fresh broker uptime on mosquitto-exporter:9234"
+      - eval_time: 7m
+        alertname: YggMosquittoTelemetryStale
+        exp_alerts: []

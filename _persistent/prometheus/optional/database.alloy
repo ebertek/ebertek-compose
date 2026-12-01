@@ -6,7 +6,7 @@ local.file "pg_arr_dsn" {
 }
 
 prometheus.exporter.postgres "pg_arr" {
-  data_source_names = [string.trim_space(local.file.pg_arr_dsn.content)]
+  data_source_names = [local.file.pg_arr_dsn.content]
 }
 
 discovery.relabel "pg_arr" {
@@ -24,7 +24,7 @@ local.file "pg_atuin_dsn" {
 }
 
 prometheus.exporter.postgres "pg_atuin" {
-  data_source_names = [string.trim_space(local.file.pg_atuin_dsn.content)]
+  data_source_names = [local.file.pg_atuin_dsn.content]
 }
 
 discovery.relabel "pg_atuin" {
@@ -42,7 +42,7 @@ local.file "pg_immich_dsn" {
 }
 
 prometheus.exporter.postgres "pg_immich" {
-  data_source_names = [string.trim_space(local.file.pg_immich_dsn.content)]
+  data_source_names = [local.file.pg_immich_dsn.content]
 }
 
 discovery.relabel "pg_immich" {
@@ -60,7 +60,7 @@ local.file "pg_keycloak_dsn" {
 }
 
 prometheus.exporter.postgres "pg_keycloak" {
-  data_source_names = [string.trim_space(local.file.pg_keycloak_dsn.content)]
+  data_source_names = [local.file.pg_keycloak_dsn.content]
 }
 
 discovery.relabel "pg_keycloak" {
@@ -91,10 +91,10 @@ local.file "mongodb_dsn" {
 }
 
 prometheus.exporter.mongodb "ygg_mongo" {
-  mongodb_uri     = string.trim_space(local.file.mongodb_dsn.content)
-  collect_all     = false
+  mongodb_uri      = local.file.mongodb_dsn.content
+  collect_all      = false
   compatible_mode = false
-  direct_connect  = true
+  direct_connect   = true
 }
 
 discovery.relabel "ygg_mongo" {
