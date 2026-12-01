@@ -235,7 +235,7 @@ tests:
       - series: 'mousehole_last_mam_contact{job="mousehole",instance="10.4.21.39:5010",result="pending"}'
         values: "1+0x20 0+0x4"
       - series: 'mousehole_last_mam_contact_timestamp_seconds{job="mousehole",instance="10.4.21.39:5010"}'
-        values: "_x20 1260+60x4"
+        values: "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1260+60x4"
     alert_rule_test:
       - eval_time: 19m
         alertname: MouseholeMAMContactStale
