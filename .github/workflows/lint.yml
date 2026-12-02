@@ -89,6 +89,9 @@ jobs:
             -v "$PWD:/rules:ro" -w /rules "$image" \
             check config --syntax-only prometheus.yml
           docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD:/rules:ro" -v "$PWD/optional:/etc/prometheus-extra:ro" -w /rules "$image" \
+            check config --syntax-only prometheus.yml
+          docker run --rm --entrypoint /bin/promtool \
             -v "$PWD:/rules:ro" -w /rules "$image" \
             check rules rules_alerts.yml rules_compat.yml
           docker run --rm --entrypoint /bin/promtool \

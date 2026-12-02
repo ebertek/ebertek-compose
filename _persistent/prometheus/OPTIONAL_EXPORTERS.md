@@ -9,6 +9,9 @@ Metrics listeners bind to the existing host-side macvlan shim
 LAN access if necessary. Prometheus already uses that shim for Yggflare.
 
 After merging, apply the Komodo Resource Sync and redeploy ygg-mon once.
+The default deployment has no new scrape targets until they are enabled.
+For manual Alloy validation after this deployment, use
+`docker exec alloy alloy validate /run/alloy-config`.
 The existing Alloy entrypoint links the main configuration and, when
 provisioned, the database exporter configuration from its existing
 read-only rootfs mount. Prometheus has a separate read-only optional

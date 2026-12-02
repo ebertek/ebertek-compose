@@ -128,31 +128,6 @@ services:
         tmpfs:
           size: 1000000000
 
-  mosquitto-exporter:
-    <<: *common
-    cap_drop:
-      - ALL
-    container_name: mosquitto-exporter
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: "128M"
-    env_file:
-      - path: /volume2/docker/monitoring-extra/mosquitto.env
-        required: false
-        format: raw
-    environment:
-      <<: *env
-      BIND_ADDRESS: "10.4.21.1:19234"
-      BROKER_ENDPOINT: "tcp://10.4.21.67:1883"
-    image: "${MOSQUITTO_EXPORTER_IMAGE:-rommelandrea/mosquitto-exporter:latest}"
-    network_mode: host
-    profiles:
-      - monitoring-mqtt
-    security_opt:
-      - "no-new-privileges:true"
-
   hass:
     <<: *common
     cap_add:
@@ -450,6 +425,31 @@ services:
       - "/volume2/docker/hass/mosquitto/config:/mosquitto/config"
       - "/volume2/docker/hass/mosquitto/data:/mosquitto/data"
       - "/volume2/docker/hass/mosquitto/log:/mosquitto/log"
+
+  mosquitto-exporter:
+    <<: *common
+    cap_drop:
+      - ALL
+    container_name: mosquitto-exporter
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: "128M"
+    env_file:
+      - path: /volume2/docker/monitoring-extra/mosquitto.env
+        required: false
+        format: raw
+    environment:
+      <<: *env
+      BIND_ADDRESS: "10.4.21.1:19234"
+      BROKER_ENDPOINT: "tcp://10.4.21.67:1883"
+    image: "${MOSQUITTO_EXPORTER_IMAGE:-rommelandrea/mosquitto-exporter:latest}"
+    network_mode: host
+    profiles:
+      - monitoring-mqtt
+    security_opt:
+      - "no-new-privileges:true"
 
   ps5-mqtt:
     <<: *common
