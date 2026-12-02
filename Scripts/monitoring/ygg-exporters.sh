@@ -236,17 +236,16 @@ for group in "${groups[@]}"; do
 		uuid=$(sed -n 's/^HC_PROJECT_UUID=//p' "$root/compose.env")
 		[[ $host =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "Invalid Healthchecks hostname"
 		[[ $uuid =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]] || die "Invalid project UUID"
-		cat >"$stage/prometheus/healthchecks.yml" <<EOF
----
-- job_name: healthchecks
-  scheme: https
-  metrics_path: /projects/$uuid/metrics/
-  authorization:
-    type: Bearer
-    credentials_file: /etc/prometheus-extra/healthchecks-key
-  static_configs:
-    - targets: ["$host"]
-EOF
+		printf '%s\n' \
+			'---' \
+			'- job_name: healthchecks' \
+			'  scheme: https' \
+			"  metrics_path: /projects/$uuid/metrics/" \
+			'  authorization:' \
+			'    type: Bearer' \
+			'    credentials_file: /etc/prometheus-extra/healthchecks-key' \
+			'  static_configs:' \
+			"    - targets: [\"$host\"]" >"$stage/prometheus/healthchecks.yml"
 		cp "$root/collector-secrets/healthchecks-key" "$stage/prometheus/"
 		;;
 	*) die "Unknown persisted group: $group" ;;
