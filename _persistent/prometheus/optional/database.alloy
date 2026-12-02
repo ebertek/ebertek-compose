@@ -1,4 +1,4 @@
-// Optional, Pleiades only. Use with the main config; never load by default.
+// Optional, Pleiades only. Loaded by the authenticated collector.
 // Each DSN file contains one URL with a dedicated monitoring login.
 local.file "pg_arr_dsn" {
   filename  = "/run/monitoring-secrets/pg-arr.dsn"

@@ -1,165 +1,161 @@
-# Optional authenticated exporters
+# Authenticated monitoring rollout
 
-These are deliberately opt-in. Do not copy application administrator
-credentials into monitoring, add public routes, or commit live secrets.
-The default Compose deployment is unchanged by these templates.
+The existing ygg-mon deployment is independent of this opt-in project.
+The extra collector uses Alloy's embedded PostgreSQL and MongoDB exporters
+and remote-writes to the existing Prometheus. Exportarr and the MQTT
+exporter listen only on host loopback. Pleiades already has a macvlan host
+interface for access to the application LAN. The extra collector has no
+Docker socket or host rootfs mount. It consumes one additional container
+but isolates optional credentials and changes from the working Alloy graph.
 
-## PostgreSQL and MongoDB with Alloy
+Run the commands below from the synced ygg-compose checkout on Pleiades.
+The script stores all credentials and runtime configuration under
+`/volume2/docker/monitoring-extra`, outside Git. It does not print passwords
+or keys. Never paste the credential files, pending DSNs or provisioning logs
+into chat or GitHub. Do not copy the existing application's admin login
+into a monitoring exporter.
 
-Use the built-in Alloy exporters; no additional containers are required.
-Create a dedicated login in each of pg-arr, pg-atuin, pg-immich and
-pg-keycloak, using an interactive administrative psql session:
+## Database exporters
 
-```sql
-CREATE ROLE ygg_monitor LOGIN;
-GRANT pg_monitor TO ygg_monitor;
+```sh
+sudo bash Scripts/monitoring/ygg-exporters.sh prepare database
+sudo bash Scripts/monitoring/ygg-exporters.sh deploy database
 ```
 
-Set its unique password interactively with psql's `\password ygg_monitor`.
-Grant CONNECT to the monitored database only if its normal ACL requires
-it. Verify each connection using that role. Do not grant superuser.
+Preparation connects to the existing four PostgreSQL containers using
+their local administrator credentials, creates a unique password for
+each dedicated `ygg_monitor` login, and grants only `pg_monitor`.
+It also creates a MongoDB admin-database user with `clusterMonitor`.
+Existing users are not overwritten or reset. Each database connection
+uses the existing network and TLS policy; PostgreSQL prefers TLS.
+The database exporter reads the local DSN, not the administrator password.
+If a role already exists or authentication fails, the script stops.
+Inspect the protected log and pending DSN locally before retrying.
 
-In MongoDB's admin database, create a unique monitoring login through
-an authenticated mongosh session:
+Verify five backend series, each equal to 1:
 
-```javascript
-db.createUser({
-  user: "ygg_monitor",
-  pwd: passwordPrompt(),
-  roles: [{ role: "clusterMonitor", db: "admin" }],
-});
+```promql
+pg_up{job="integrations/postgres"}
+mongodb_up{job="integrations/mongodb"}
 ```
 
-The optional Alloy configuration uses limited collectors and no collection
-discovery. Add further privileges only if a verified collector needs them.
+The embedded exporters are configured in [database.alloy](optional/database.alloy).
+Additional metrics and alert thresholds should be based on the actual
+live schema and database sizes.
 
-Create `/volume2/docker/alloy-monitoring-secrets` with restricted access.
-Store five files without trailing newlines, readable by the Alloy container user and no other
-unprivileged user. Use unique passwords, percent-encoded where required
-by the URI syntax; use the actual database TLS policy (prefer TLS when
-configured). The following are placeholders, not actual credentials:
+## ARR exporters
 
-- `pg-arr.dsn`: `postgresql://ygg_monitor:PASSWORD@pg-arr.ygg.nu:5432/postgres`
-- `pg-atuin.dsn`: `postgresql://ygg_monitor:PASSWORD@pg-atuin.ygg.nu:5432/postgres`
-- `pg-immich.dsn`: `postgresql://ygg_monitor:PASSWORD@pg-immich.ygg.nu:5432/postgres`
-- `pg-keycloak.dsn`: `postgresql://ygg_monitor:PASSWORD@pg-keycloak.ygg.nu:5432/postgres`
-- `mongo.dsn`: `mongodb://ygg_monitor:PASSWORD@mongo.ygg.nu:27017/admin?authSource=admin`
-
-The ready-to-adapt [database Alloy file](optional/database.alloy) lives
-outside the currently loaded directory. Once all five DSNs are ready,
-add the following override to the deployed ygg-mon Compose service,
-or use an equivalent Komodo-managed override outside the Git checkout.
-The new directory has sibling file mounts, not a nested read-only mount.
-
-```yaml
-services:
-  alloy:
-    command: run --server.http.listen-addr=0.0.0.0:12345 --storage.path=/var/lib/alloy/data /etc/alloy-enabled
-    volumes:
-      - "../_persistent/loki/config.alloy:/etc/alloy-enabled/config.alloy:ro"
-      - "../_persistent/prometheus/optional/database.alloy:/etc/alloy-enabled/database.alloy:ro"
-      - "/volume2/docker/alloy-monitoring-secrets:/run/monitoring-secrets:ro"
+```sh
+sudo bash Scripts/monitoring/ygg-exporters.sh prepare arr
+sudo bash Scripts/monitoring/ygg-exporters.sh deploy arr
 ```
 
-If only a subset is ready, adapt a local copy of the database Alloy file
-and remove the corresponding unused file/exporter/relabel blocks and
-scrape targets before activation. Do not use empty DSNs. Ensure the
-override remains part of subsequent Komodo deployments and recreate
-Alloy when enabling it. Track the optional file in Komodo too if enabled.
+Preparation reads the API keys from the existing local configuration files,
+or prompts without echo when a key is not found. The five non-root Exportarr
+containers read their own individually mounted files. Keys can have write
+privileges, so keep them protected. The exporters use their application's
+API for metrics, do not enable expensive additional collectors, and bind
+only to host loopback ports 19707–19711. No LAN addresses are assigned.
+The script does not change application settings or restart the applications.
 
-Verify with `docker exec alloy alloy validate /etc/alloy-enabled`,
-`pg_up{job="integrations/postgres"}` and
-`mongodb_up{job="integrations/mongodb"}`. Expect one healthy series
-per enabled database; inspect actual metric names before extending
-functional alert rules. The default alert rules include backend-down
-conditions for both optional jobs and generic scrape failure alerts.
-
-Upstream references:
-[Postgres](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.postgres/),
-[MongoDB](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.mongodb/).
-
-## ARR application metrics
-
-Use Exportarr, one instance per application. A deployment example for
-the five apps is provided in [exporters Compose template](optional/compose.exporters.yaml).
-Place one API key per app in a restricted local file as described in the
-template. ARR API keys may have write privileges: treat them as sensitive.
-The template uses Compose secrets, limits resources and disables additional
-expensive collection by default.
-
-The template is a separate optional Compose project; do not deploy it
-until its network path to the macvlan addresses is confirmed. It attaches
-to the existing ygg-mon monitoring bridge for scrape traffic and relies
-on the host's route to the application LAN. If the bridge cannot reach the
-macvlan services, configure routing deliberately rather than publishing
-exporter ports or assigning potentially conflicting LAN addresses.
-Merge these scrape entries into the optional local scrape file described
-in MONITORING.md. Do not add a new public ingress route.
-
-```yaml
----
-- job_name: exportarr
-  scrape_interval: 120s
-  scrape_timeout: 45s
-  static_configs:
-    - targets: ["exportarr-bazarr:9707"]
-      labels:
-        service_name: bazarr
-    - targets: ["exportarr-lidarr:9707"]
-      labels:
-        service_name: lidarr
-    - targets: ["exportarr-prowlarr:9707"]
-      labels:
-        service_name: prowlarr
-    - targets: ["exportarr-radarr:9707"]
-      labels:
-        service_name: radarr
-    - targets: ["exportarr-sonarr:9707"]
-      labels:
-        service_name: sonarr
-```
-
-Verify authenticated application metrics as well as `up`; a working
-exporter listener alone is not proof of API access. The default rules include API availability and reported health-error alerts
-for Lidarr, Prowlarr, Radarr and Sonarr, based on the v2.3.0 source and test
-fixtures. Bazarr uses different metrics. Inspect queue and Bazarr metrics
-before adding further alerts.
-[Exportarr documentation](https://github.com/onedr0p/exportarr/tree/v2.3.0).
+Verify `up{job="exportarr"}` and the emitted application metrics.
+The existing rules cover API unavailability and reported error-level health
+issues for Lidarr, Prowlarr, Radarr and Sonarr. Bazarr has a different
+metric schema. Inspect that schema before adding further functional alerts.
 
 ## Mosquitto
 
-Create a dedicated monitoring account with read access to `$SYS/#`
-only (include both subscription and receive ACLs if Dynamic Security is
-used). Do not grant publish permission or subscribe to all application
-topics. Use the broker's existing TLS policy and avoid high-cardinality
-topic-level collection.
+Create a dedicated account with subscribe and receive permission for
+`$SYS/#` only. Do not enable anonymous authentication, broaden the existing
+ACLs, or reuse the Home Assistant account. The broker configuration is
+host-local, so the script does not automatically alter its authentication
+or restart Mosquitto. If the broker requires TLS, adapt the exporter
+endpoint and certificate configuration before activation.
 
-The optional Compose template includes a Mosquitto exporter service.
-Select and pin a verified image digest for the documented maintained
-Mosquitto exporter before deployment; provide its credentials via a
-restricted local env file, not Git. The exporter only accepts username
-and password as environment variables, so Docker administrators can
-read them; do not reuse an application account.
-
-Add the following optional scrape:
-
-```yaml
----
-- job_name: mosquitto
-  static_configs:
-    - targets: ["mosquitto-exporter:9234"]
+```sh
+sudo bash Scripts/monitoring/ygg-exporters.sh prepare mqtt
+sudo bash Scripts/monitoring/ygg-exporters.sh deploy mqtt
 ```
 
-Verify that broker statistics are actually returned and remain fresh.
-Generic scrape failure alerting is already enabled. A broker telemetry
-alert also checks for missing or nonadvancing `broker_uptime`, based on
-this exporter's implementation. Verify that metric with the pinned image.
-[Exporter documentation](https://github.com/rommelandrea/mosquitto-exporter).
+Preparation asks for the monitoring login and password locally, then
+resolves the maintained exporter's image tag to a digest. The exporter
+accepts credentials as environment variables, which Docker administrators
+can inspect. It binds only to 127.0.0.1:19234 and reads broker statistics;
+no topic-level collection is enabled.
 
-## Activation and limitations
+Verify `up{job="mosquitto"}` and `broker_uptime{job="mosquitto"}`.
+The existing stale-telemetry rule also checks whether uptime advances.
+See the [exporter documentation](https://github.com/rommelandrea/mosquitto-exporter).
 
-No optional exporter is deployed by default. Keep the existing TCP probes
-as independent reachability checks. Deploy optional services incrementally
-and verify connection, authentication, cardinality and resource usage.
-These templates were not exercised on Pleiades. No database or broker
-users were created and no API keys were retrieved.
+## Uptime Kuma
+
+In Kuma settings, generate a dedicated Prometheus API key. Adding the first
+key disables legacy username/password metrics authentication; verify that
+there are no existing legacy scrapers first.
+
+```sh
+sudo bash Scripts/monitoring/ygg-exporters.sh prepare kuma
+sudo bash Scripts/monitoring/ygg-exporters.sh deploy kuma
+```
+
+Verify `up{job="kuma"}` and `monitor_status{job="kuma"}`. The existing
+monitor-down alert ignores pending and maintenance states.
+
+## Healthchecks
+
+In the project's settings, create a read-only API key and note the project
+UUID. The host must provide HTTPS access to the bearer-authenticated
+`/projects/UUID/metrics/` endpoint. If Cloudflare Access protects that
+endpoint, configure authorized service access separately; do not disable
+Access or TLS validation. The independent heartbeat remains unchanged.
+
+```sh
+sudo bash Scripts/monitoring/ygg-exporters.sh prepare healthchecks
+sudo bash Scripts/monitoring/ygg-exporters.sh deploy healthchecks
+```
+
+The script prompts for the hostname, project UUID and key. Verify
+`up{job="healthchecks"}` and `hc_check_up{job="healthchecks"}`.
+See [Healthchecks Prometheus documentation](https://healthchecks.io/docs/configuring_prometheus/).
+
+## Deployment behavior and rollback
+
+Activation is additive: previously enabled groups are kept in a local
+manifest, so subsequent deployments do not remove their scrape jobs.
+The collector configuration is validated before it is copied to the
+persistent directory. The optional project is managed separately from
+Komodo's standard stack deployment; rerun the deploy command after template
+updates. It is not started by standard ygg-mon deployment. Existing
+containers and the 67 baseline targets are not recreated.
+
+To stop all optional monitoring without changing the existing monitoring
+stack or deleting database users and credentials:
+
+```sh
+sudo docker compose --env-file /volume2/docker/monitoring-extra/compose.env \
+  -f _persistent/prometheus/optional/compose.exporters.yaml \
+  --profile arr --profile mqtt down
+```
+
+Rerunning a deploy command restores the previously enabled groups.
+To rotate credentials, coordinate the backend credential update and the
+local files explicitly. Do not delete the DSNs and rerun provisioning
+against a live role.
+
+## Final checks
+
+```sh
+docker exec prometheus promtool query instant http://localhost:9090 'count by (job) (up)'
+docker exec prometheus promtool query instant http://localhost:9090 'up == 0'
+docker exec prometheus promtool query instant http://localhost:9090 'pg_up or mongodb_up'
+docker logs --since 5m alloy-extra
+```
+
+Expect 13 new targets when all groups are enabled, in addition to the 67
+baseline targets. Existing semantic alerts and generic scrape-down alerts
+cover received optional telemetry. A complete loss of the optional
+collector needs separate availability monitoring; configure it in Kuma
+or an equivalent independent monitor before relying on optional alerts
+alone. Do not assume a successful scrape proves backend access: verify
+the actual application and database metrics. No credentials were
+provisioned or deployment exercised by this repository change.

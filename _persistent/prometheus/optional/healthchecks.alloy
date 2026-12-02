@@ -1,0 +1,13 @@
+prometheus.scrape "healthchecks" {
+  job_name        = "healthchecks"
+  targets         = [{ "__address__" = sys.env("HC_METRICS_HOST") }]
+  scheme          = "https"
+  metrics_path    = "/projects/" + sys.env("HC_PROJECT_UUID") + "/metrics/"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.local.receiver]
+
+  authorization {
+    type             = "Bearer"
+    credentials_file = "/run/monitoring-secrets/healthchecks-key"
+  }
+}

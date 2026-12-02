@@ -115,6 +115,17 @@ jobs:
             -v "$PWD/_persistent/loki:/etc/alloy:ro" \
             docker.io/grafana/alloy:v1.22.0 validate /etc/alloy/config.alloy
 
+      - name: Validate authenticated exporter templates
+        run: |
+          bash -n Scripts/monitoring/ygg-exporters.sh
+          docker run --rm --entrypoint /bin/alloy \
+            -e HC_METRICS_HOST=healthchecks.io \
+            -e HC_PROJECT_UUID=00000000-0000-0000-0000-000000000000 \
+            -v "$PWD/_persistent/prometheus/optional:/etc/alloy-extra:ro" \
+            docker.io/grafana/alloy:v1.22.0 validate /etc/alloy-extra
+          docker compose -f _persistent/prometheus/optional/compose.exporters.yaml \
+            --profile arr --profile mqtt config --quiet
+
   renovate-config:
     name: Renovate configuration
     runs-on: ubuntu-latest

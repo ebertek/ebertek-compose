@@ -1,0 +1,11 @@
+prometheus.scrape "kuma" {
+  job_name        = "kuma"
+  targets         = [{ "__address__" = "10.4.21.86:3001" }]
+  scrape_interval = "60s"
+  forward_to      = [prometheus.remote_write.local.receiver]
+
+  basic_auth {
+    username      = ""
+    password_file = "/run/monitoring-secrets/kuma-key"
+  }
+}

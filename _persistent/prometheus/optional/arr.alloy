@@ -1,0 +1,13 @@
+prometheus.scrape "arr" {
+  job_name = "exportarr"
+  targets = [
+    { "__address__" = "127.0.0.1:19707", "service_name" = "bazarr" },
+    { "__address__" = "127.0.0.1:19708", "service_name" = "lidarr" },
+    { "__address__" = "127.0.0.1:19709", "service_name" = "prowlarr" },
+    { "__address__" = "127.0.0.1:19710", "service_name" = "radarr" },
+    { "__address__" = "127.0.0.1:19711", "service_name" = "sonarr" },
+  ]
+  scrape_interval = "120s"
+  scrape_timeout  = "45s"
+  forward_to      = [prometheus.remote_write.local.receiver]
+}
