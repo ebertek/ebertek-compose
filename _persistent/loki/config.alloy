@@ -438,6 +438,12 @@ prometheus.exporter.unix "node" {
   netdev {
     device_exclude = "^(veth.*|cali.*|[a-f0-9]{15})$"
   }
+
+  // Optional expected-target inventory; absent file means no optional jobs.
+  // Pleiades already mounts / as /rootfs; no new bind mount is needed.
+  textfile {
+    directory = sys.env("ALLOY_HOST") == "pleiades" ? "/rootfs/volume2/docker" : ""
+  }
 }
 
 prometheus.exporter.cadvisor "docker" {

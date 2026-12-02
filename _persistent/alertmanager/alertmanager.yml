@@ -46,6 +46,8 @@ receivers:
           {{- else if eq $name "YggScrapeTargetDown" -}}Monitoring target down
           {{- else if eq $name "YggScrapeTelemetryMissing" -}}Monitoring data missing
           {{- else if eq $name "YggPrometheusRuleEvaluationFailing" -}}Prometheus rule failures
+          {{- else if eq $name "YggAuthenticatedMonitoringPipelineUnavailable" -}}Authenticated monitoring pipeline unavailable
+          {{- else if eq $name "YggAuthenticatedMonitoringTargetMissing" -}}Authenticated monitoring data missing
           {{- else if eq $name "YggServiceProbePipelineUnavailable" -}}TCP monitoring pipeline unavailable
           {{- else if eq $name "YggServiceProbeScrapeFailed" -}}Service probe scrape failed
           {{- else if eq $name "YggGluetunVPNUnhealthy" -}}Gluetun VPN unhealthy

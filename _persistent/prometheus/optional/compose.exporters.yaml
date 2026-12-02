@@ -24,6 +24,12 @@ services:
     image: "docker.io/grafana/alloy:v1.22.0"
     command: run --server.http.listen-addr=127.0.0.1:12346 --storage.path=/var/lib/alloy/data /etc/alloy-extra
     container_name: alloy-extra
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/12346'"]
+      interval: 15s
+      retries: 4
+      start_period: 15s
+      timeout: 5s
     network_mode: host
     restart: unless-stopped
     user: "0:0"

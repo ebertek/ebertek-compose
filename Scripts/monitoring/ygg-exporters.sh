@@ -4,7 +4,8 @@ set -euo pipefail
 umask 077
 
 readonly root="/volume2/docker/monitoring-extra"
-readonly here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+readonly here
 readonly templates="$here/../../_persistent/prometheus/optional"
 readonly user_name="ygg_monitor"
 readonly -a dbs=(pg-arr pg-atuin pg-immich pg-keycloak)
@@ -34,6 +35,8 @@ for group in "$@"; do
 done
 
 install -d -m 0700 "$root" "$root/collector-secrets" "$root/arr-secrets" "$root/config"
+exec 9>"$root/lock"
+flock -n 9 || die "Another monitoring rollout is running."
 touch "$root/compose.env"
 chmod 0600 "$root/compose.env"
 
@@ -150,7 +153,7 @@ prepare_healthchecks() {
 prepare_mqtt() {
 	local username password image
 	if [[ ! -s $root/mosquitto.env ]]; then
-		printf '%s\n' 'Create a dedicated Mosquitto account allowed to subscribe/read $SYS/# only before continuing.'
+		printf '%s\n' "Create a dedicated Mosquitto account allowed to subscribe/read \$SYS/# only before continuing."
 		read -rp 'MQTT monitoring username: ' username
 		read -rsp 'MQTT monitoring password (hidden): ' password
 		printf '\n'
@@ -209,18 +212,23 @@ for group in "${groups[@]}"; do
 		profiles+=(--profile arr)
 		;;
 	mqtt)
-		[[ -s $root/mosquitto.env ]] && grep -q '^MOSQUITTO_EXPORTER_IMAGE=' "$root/compose.env" || die "Prepare mqtt first"
+		if [[ ! -s $root/mosquitto.env ]] || ! grep -q '^MOSQUITTO_EXPORTER_IMAGE=' "$root/compose.env"; then
+			die "Prepare mqtt first"
+		fi
 		profiles+=(--profile mqtt)
 		;;
 	kuma) [[ -s $root/collector-secrets/kuma-key ]] || die "Prepare kuma first" ;;
 	healthchecks)
-		[[ -s $root/collector-secrets/healthchecks-key ]] && grep -q '^HC_PROJECT_UUID=' "$root/compose.env" || die "Prepare healthchecks first"
+		if [[ ! -s $root/collector-secrets/healthchecks-key ]] || ! grep -q '^HC_PROJECT_UUID=' "$root/compose.env"; then
+			die "Prepare healthchecks first"
+		fi
 		;;
 	*) die "Unknown persisted group: $group" ;;
 	esac
 done
 
 curl -fsS --max-time 10 http://10.4.21.83:9090/-/ready >/dev/null || die "Prometheus not reachable from the host"
+docker exec alloy test -d /rootfs/volume2/docker || die "Primary Alloy cannot see the host monitoring marker directory"
 stage=$(mktemp -d "$root/stage.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 cp "$templates/collector.alloy" "$stage/"
@@ -240,12 +248,35 @@ docker run --rm --entrypoint /bin/alloy \
 cp -a "$root/config" "$stage/previous"
 cp "$stage/"*.alloy "$root/config/"
 compose=(docker compose --env-file "$root/compose.env" -f "$templates/compose.exporters.yaml")
-if ! "${compose[@]}" "${profiles[@]}" config --quiet || ! "${compose[@]}" "${profiles[@]}" up -d; then
+if ! "${compose[@]}" "${profiles[@]}" config --quiet ||
+	! "${compose[@]}" "${profiles[@]}" up -d --wait --wait-timeout 60 ||
+	! "${compose[@]}" "${profiles[@]}" restart alloy-extra; then
 	find "$root/config" -maxdepth 1 -type f -name '*.alloy' -delete
 	cp -a "$stage/previous/." "$root/config/"
 	die "Optional stack deployment failed; previous config restored on disk. Check optional containers before retrying."
 fi
-docker kill --signal=HUP alloy-extra >/dev/null
+
+# Persistent, non-secret expected counts, independently scraped by primary
+# Alloy's existing node exporter. Use atomic replacement to avoid partial reads.
+marker=$(mktemp /volume2/docker/.ygg-optional-monitoring.XXXXXXXX)
+{
+	printf '# HELP ygg_optional_expected_targets Expected authenticated monitoring targets by job.\n'
+	printf '# TYPE ygg_optional_expected_targets gauge\n'
+	for group in "${groups[@]}"; do
+		case "$group" in
+		database)
+			printf 'ygg_optional_expected_targets{optional_job="integrations/postgres"} 4\n'
+			printf 'ygg_optional_expected_targets{optional_job="integrations/mongodb"} 1\n'
+			;;
+		arr) printf 'ygg_optional_expected_targets{optional_job="exportarr"} 5\n' ;;
+		mqtt) printf 'ygg_optional_expected_targets{optional_job="mosquitto"} 1\n' ;;
+		kuma) printf 'ygg_optional_expected_targets{optional_job="kuma"} 1\n' ;;
+		healthchecks) printf 'ygg_optional_expected_targets{optional_job="healthchecks"} 1\n' ;;
+		esac
+	done
+} >"$marker"
+chmod 0644 "$marker"
+mv -- "$marker" /volume2/docker/ygg-optional-monitoring.prom
 printf '%s\n' "${groups[@]}" >"$root/enabled-groups"
 printf 'Enabled groups: %s\n' "${groups[*]}"
 printf '%s\n' 'Check Prometheus after two scrape intervals; the core monitoring stack was not restarted.'

@@ -39,7 +39,8 @@ A listener is checked every 60 seconds with a five-second timeout.
 
 The optional authenticated monitoring project uses a separate restricted
 Alloy collector, embedded database exporters and loopback-only ARR/MQTT
-exporters. It does not change or add dependencies to ygg-mon. Follow the
+exporters. The primary Alloy reads an optional host textfile inventory for independent
+missing-telemetry alerts, without requiring any new bind mount. Follow the
 [authenticated exporter rollout](OPTIONAL_EXPORTERS.md) to prepare local
 credentials and activate groups incrementally.
 

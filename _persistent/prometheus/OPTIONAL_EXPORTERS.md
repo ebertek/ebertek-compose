@@ -8,6 +8,9 @@ interface for access to the application LAN. The extra collector has no
 Docker socket or host rootfs mount. It consumes one additional container
 but isolates optional credentials and changes from the working Alloy graph.
 
+After merging, apply the Komodo resource sync and deploy ygg-mon once to
+load the independent expected-target alerting and textfile configuration.
+No new bind mounts are needed in the primary monitoring stack.
 Run the commands below from the synced ygg-compose checkout on Pleiades.
 The script stores all credentials and runtime configuration under
 `/volume2/docker/monitoring-extra`, outside Git. It does not print passwords
@@ -126,7 +129,7 @@ The collector configuration is validated before it is copied to the
 persistent directory. The optional project is managed separately from
 Komodo's standard stack deployment; rerun the deploy command after template
 updates. It is not started by standard ygg-mon deployment. Existing
-containers and the 67 baseline targets are not recreated.
+containers and the 67 baseline targets are not recreated by the script.
 
 To stop all optional monitoring without changing the existing monitoring
 stack or deleting database users and credentials:
@@ -135,6 +138,7 @@ stack or deleting database users and credentials:
 sudo docker compose --env-file /volume2/docker/monitoring-extra/compose.env \
   -f _persistent/prometheus/optional/compose.exporters.yaml \
   --profile arr --profile mqtt down
+sudo rm -f /volume2/docker/ygg-optional-monitoring.prom
 ```
 
 Rerunning a deploy command restores the previously enabled groups.
@@ -153,9 +157,12 @@ docker logs --since 5m alloy-extra
 
 Expect 13 new targets when all groups are enabled, in addition to the 67
 baseline targets. Existing semantic alerts and generic scrape-down alerts
-cover received optional telemetry. A complete loss of the optional
-collector needs separate availability monitoring; configure it in Kuma
-or an equivalent independent monitor before relying on optional alerts
-alone. Do not assume a successful scrape proves backend access: verify
+cover received optional telemetry. The script publishes non-secret expected
+target counts at `/volume2/docker/ygg-optional-monitoring.prom`. Primary
+Alloy collects these through its existing node exporter. This enables
+one pipeline-wide alert for complete optional telemetry loss and separate
+per-job alerts for missing targets, independently of the extra collector.
+No optional targets are expected before activation. Verify the marker metric
+and `node_textfile_scrape_error` as well. Do not assume a successful scrape proves backend access: verify
 the actual application and database metrics. No credentials were
 provisioned or deployment exercised by this repository change.
