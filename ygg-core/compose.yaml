@@ -539,7 +539,7 @@ services:
       traefik.http.services.yggflare.loadbalancer.server.url: "http://10.4.21.1:8787"
       cf.access: "true"
       cf.access.policies: '["2-Home","3-Whitelist","5-Keycloak","Block"]'
-    image: "ghcr.io/ebertek/yggflare:main@sha256:b7f8721e489d4eccf99d03d8568140e46e217e0c548123060d89388c864d721a"
+    image: "ghcr.io/ebertek/yggflare:main@sha256:5a63cd673eeb5826a218cfad6cb94cd33f7714ada410f3bef5e8c481895e1b68"
     network_mode: host
     pull_policy: always
     secrets:
