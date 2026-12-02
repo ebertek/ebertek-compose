@@ -576,6 +576,41 @@ groups:
 
   - name: ygg_monitoring_pipeline
     rules:
+      - alert: YggAuthenticatedMonitoringPipelineUnavailable
+        expr: >-
+          (sum(ygg_optional_expected_targets{namespace="pleiades"}) > 0)
+          and on ()
+          absent_over_time(up{job=~"integrations/postgres|integrations/mongodb|exportarr|mosquitto|kuma|healthchecks"}[15m])
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Authenticated monitoring pipeline unavailable"
+          description: "The independently collected host inventory expects optional targets, but no optional scrape telemetry is arriving."
+
+      - alert: YggAuthenticatedMonitoringTargetMissing
+        expr: >-
+          (
+            sum by (optional_job) (ygg_optional_expected_targets{namespace="pleiades"})
+            > on (optional_job)
+            (
+              label_replace(
+                count by (job) (present_over_time(up{job=~"integrations/postgres|integrations/mongodb|exportarr|mosquitto|kuma|healthchecks"}[15m])),
+                "optional_job", "$1", "job", "(.+)"
+              )
+              or on (optional_job)
+              (0 * sum by (optional_job) (ygg_optional_expected_targets{namespace="pleiades"}))
+            )
+          )
+          and on ()
+          (count(present_over_time(up{job=~"integrations/postgres|integrations/mongodb|exportarr|mosquitto|kuma|healthchecks"}[15m])) > 0)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Authenticated monitoring targets missing for {{ $labels.optional_job }}"
+          description: "The independently collected expected target count exceeds the number of recently observed scrape targets."
+
       - alert: YggMetricsEndpointEmpty
         expr: (scrape_samples_scraped == 0) and on (job, instance) (up == 1)
         for: 10m

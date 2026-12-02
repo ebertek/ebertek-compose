@@ -28,7 +28,34 @@ x-env-arr: &env-arr
 
 x-tz: &tz "/usr/share/zoneinfo/Etc/UTC:/etc/localtime:ro"
 
+x-exportarr: &exportarr
+  <<: *common
+  cap_drop:
+    - ALL
+  deploy:
+    resources:
+      limits:
+        cpus: "0.25"
+        memory: "128M"
+  image: "ghcr.io/onedr0p/exportarr:v2.3.0"
+  network_mode: host
+  profiles:
+    - monitoring-arr
+  read_only: true
+  security_opt:
+    - "no-new-privileges:true"
+
 secrets:
+  exportarr-bazarr-api-key:
+    file: /volume2/docker/monitoring-extra/arr-secrets/bazarr-api-key
+  exportarr-lidarr-api-key:
+    file: /volume2/docker/monitoring-extra/arr-secrets/lidarr-api-key
+  exportarr-prowlarr-api-key:
+    file: /volume2/docker/monitoring-extra/arr-secrets/prowlarr-api-key
+  exportarr-radarr-api-key:
+    file: /volume2/docker/monitoring-extra/arr-secrets/radarr-api-key
+  exportarr-sonarr-api-key:
+    file: /volume2/docker/monitoring-extra/arr-secrets/sonarr-api-key
   pg-passwd:
     file: pg-passwd.txt
   pg-user:
@@ -87,6 +114,76 @@ services:
       - *tz
       - "/volume2/docker/bazarr:/config"
       - "/volume1/Downloads:/downloads"
+
+  exportarr-bazarr:
+    <<: *exportarr
+    command: ["bazarr"]
+    container_name: exportarr-bazarr
+    environment:
+      <<: *env
+      API_KEY_FILE: "/run/secrets/exportarr-bazarr-api-key"
+      ENABLE_ADDITIONAL_METRICS: "false"
+      INTERFACE: "10.4.21.1"
+      PORT: "19707"
+      URL: "http://10.4.21.57:6767"
+    secrets:
+      - exportarr-bazarr-api-key
+
+  exportarr-lidarr:
+    <<: *exportarr
+    command: ["lidarr"]
+    container_name: exportarr-lidarr
+    environment:
+      <<: *env
+      API_KEY_FILE: "/run/secrets/exportarr-lidarr-api-key"
+      ENABLE_ADDITIONAL_METRICS: "false"
+      INTERFACE: "10.4.21.1"
+      PORT: "19708"
+      URL: "http://10.4.21.58:8686"
+    secrets:
+      - exportarr-lidarr-api-key
+
+  exportarr-prowlarr:
+    <<: *exportarr
+    command: ["prowlarr"]
+    container_name: exportarr-prowlarr
+    environment:
+      <<: *env
+      API_KEY_FILE: "/run/secrets/exportarr-prowlarr-api-key"
+      ENABLE_ADDITIONAL_METRICS: "false"
+      INTERFACE: "10.4.21.1"
+      PORT: "19709"
+      URL: "http://10.4.21.54:9696"
+    secrets:
+      - exportarr-prowlarr-api-key
+
+  exportarr-radarr:
+    <<: *exportarr
+    command: ["radarr"]
+    container_name: exportarr-radarr
+    environment:
+      <<: *env
+      API_KEY_FILE: "/run/secrets/exportarr-radarr-api-key"
+      ENABLE_ADDITIONAL_METRICS: "false"
+      INTERFACE: "10.4.21.1"
+      PORT: "19710"
+      URL: "http://10.4.21.55:7878"
+    secrets:
+      - exportarr-radarr-api-key
+
+  exportarr-sonarr:
+    <<: *exportarr
+    command: ["sonarr"]
+    container_name: exportarr-sonarr
+    environment:
+      <<: *env
+      API_KEY_FILE: "/run/secrets/exportarr-sonarr-api-key"
+      ENABLE_ADDITIONAL_METRICS: "false"
+      INTERFACE: "10.4.21.1"
+      PORT: "19711"
+      URL: "http://10.4.21.56:8989"
+    secrets:
+      - exportarr-sonarr-api-key
 
   lidarr:
     <<: *common

@@ -13,6 +13,9 @@ alerting:
     - static_configs:
         - targets: ["alertmanager:9093"]
 
+scrape_config_files:
+  - /etc/prometheus-extra/*.yml
+
 scrape_configs:
   - job_name: "alertmanager"
     static_configs:

@@ -67,7 +67,7 @@ services:
     cap_add:
       - SYS_ADMIN
       - SYSLOG
-    command: run --server.http.listen-addr=0.0.0.0:12345 --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
+    command: run --server.http.listen-addr=0.0.0.0:12345 --storage.path=/var/lib/alloy/data /run/alloy-config
     container_name: alloy
     depends_on:
       loki:
@@ -82,12 +82,14 @@ services:
           memory: "1280M"
     devices:
       - /dev/kmsg
+    entrypoint: ["/bin/sh", "/etc/alloy/entrypoint.sh"]
     environment:
       <<: *env
       ALLOY_DEPLOY_MODE: "docker"
       ALLOY_HOST: "pleiades"
       LOKI_URL: "http://loki:3100/loki/api/v1/push"
       PROM_URL: "http://prometheus:9090/api/v1/write"
+      YGG_OPTIONAL_TEXTFILE_DIR: "/rootfs/volume2/docker"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -408,3 +410,4 @@ services:
       - *tz
       - "/volume2/docker/prometheus:/prometheus"
       - "../_persistent/prometheus:/etc/prometheus:ro"
+      - "/volume2/docker/monitoring-extra/prometheus:/etc/prometheus-extra:ro"

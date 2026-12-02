@@ -1,0 +1,63 @@
+---
+rule_files:
+  - rules_alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'ygg_optional_expected_targets{namespace="pleiades",optional_job="integrations/postgres"}'
+        values: "4x20"
+      - series: 'ygg_optional_expected_targets{namespace="pleiades",optional_job="exportarr"}'
+        values: "5x20"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: YggAuthenticatedMonitoringPipelineUnavailable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: YggAuthenticatedMonitoringPipelineUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Authenticated monitoring pipeline unavailable"
+              description: "The independently collected host inventory expects optional targets, but no optional scrape telemetry is arriving."
+      - eval_time: 5m
+        alertname: YggAuthenticatedMonitoringTargetMissing
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'ygg_optional_expected_targets{namespace="pleiades",optional_job="integrations/postgres"}'
+        values: "2x20"
+      - series: 'up{job="integrations/postgres",instance="pg-arr.ygg.nu:5432"}'
+        values: "1x20"
+      - series: 'up{job="integrations/postgres",instance="pg-atuin.ygg.nu:5432"}'
+        values: "_x12 1x8"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: YggAuthenticatedMonitoringPipelineUnavailable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: YggAuthenticatedMonitoringTargetMissing
+        exp_alerts:
+          - exp_labels:
+              optional_job: integrations/postgres
+              severity: warning
+            exp_annotations:
+              summary: "Authenticated monitoring targets missing for integrations/postgres"
+              description: "The independently collected expected target count exceeds the number of recently observed scrape targets."
+      - eval_time: 8m
+        alertname: YggAuthenticatedMonitoringTargetMissing
+        exp_alerts: []
+
+  - interval: 30s
+    input_series: []
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: YggAuthenticatedMonitoringPipelineUnavailable
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: YggAuthenticatedMonitoringTargetMissing
+        exp_alerts: []

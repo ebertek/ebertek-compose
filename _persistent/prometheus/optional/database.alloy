@@ -1,7 +1,7 @@
-// Optional, Pleiades only. Use with the main config; never load by default.
+// Optional, Pleiades only. Loaded by the existing Alloy via its entrypoint.
 // Each DSN file contains one URL with a dedicated monitoring login.
 local.file "pg_arr_dsn" {
-  filename  = "/run/monitoring-secrets/pg-arr.dsn"
+  filename  = "/rootfs/volume2/docker/monitoring-extra/collector-secrets/pg-arr.dsn"
   is_secret = true
 }
 
@@ -19,7 +19,7 @@ discovery.relabel "pg_arr" {
 }
 
 local.file "pg_atuin_dsn" {
-  filename  = "/run/monitoring-secrets/pg-atuin.dsn"
+  filename  = "/rootfs/volume2/docker/monitoring-extra/collector-secrets/pg-atuin.dsn"
   is_secret = true
 }
 
@@ -37,7 +37,7 @@ discovery.relabel "pg_atuin" {
 }
 
 local.file "pg_immich_dsn" {
-  filename  = "/run/monitoring-secrets/pg-immich.dsn"
+  filename  = "/rootfs/volume2/docker/monitoring-extra/collector-secrets/pg-immich.dsn"
   is_secret = true
 }
 
@@ -55,7 +55,7 @@ discovery.relabel "pg_immich" {
 }
 
 local.file "pg_keycloak_dsn" {
-  filename  = "/run/monitoring-secrets/pg-keycloak.dsn"
+  filename  = "/rootfs/volume2/docker/monitoring-extra/collector-secrets/pg-keycloak.dsn"
   is_secret = true
 }
 
@@ -86,7 +86,7 @@ prometheus.scrape "ygg_postgres" {
 }
 
 local.file "mongodb_dsn" {
-  filename  = "/run/monitoring-secrets/mongo.dsn"
+  filename  = "/rootfs/volume2/docker/monitoring-extra/collector-secrets/mongo.dsn"
   is_secret = true
 }
 

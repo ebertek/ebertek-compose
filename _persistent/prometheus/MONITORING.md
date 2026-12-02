@@ -37,89 +37,12 @@ A listener is checked every 60 seconds with a five-second timeout.
 
 ## Optional authenticated native metrics
 
-The default deployment does not mount an optional scrape directory or load
-extra scrape files. Only enable the following setup if an authenticated
-integration is needed. Never commit live credentials or copy them into the
-Git checkout.
-
-Before enabling a job, create the host directory with access restricted to
-Prometheus (UID 1028, GID 100):
-
-```sh
-sudo install -d -o 1028 -g 100 -m 0750 /volume2/docker/prometheus-local
-```
-
-After creating the directory, add this optional bind mount to the Prometheus
-service in your deployment configuration (not beneath its existing read-only
-`/etc/prometheus` mount):
-
-```yaml
-- "/volume2/docker/prometheus-local:/etc/prometheus-local:ro"
-```
-
-Add this top-level setting to the deployed `prometheus.yml`:
-
-```yaml
-scrape_config_files:
-  - /etc/prometheus-local/*.yml
-```
-
-Recreate Prometheus when enabling the optional mount.
-
-### Uptime Kuma
-
-In Kuma, create a dedicated Prometheus API key. Check that you are not
-breaking any existing basic-auth scrape before creating the first key.
-Store the key in `kuma-metrics-key` under the local directory, readable by
-UID 1028, mode 0600. Create `kuma.yml` alongside it:
-
-```yaml
----
-- job_name: kuma
-  basic_auth:
-    username: ""
-    password_file: /etc/prometheus-local/kuma-metrics-key
-  static_configs:
-    - targets: ["kuma.ygg.nu:3001"]
-```
-
-This enables the Kuma monitor-down rule; leave it disabled if existing Kuma
-notifications would duplicate alerts. Pending and maintenance monitor status
-are not treated as down.
-
-### Healthchecks
-
-Enable Prometheus metrics on the self-hosted Healthchecks instance if
-required and create a read-only project API key. Use a separate local
-credential file, mode 0600, owned by UID 1028. Create `healthchecks.yml`
-with the actual project UUID and HTTPS origin:
-
-```yaml
----
-- job_name: healthchecks
-  scheme: https
-  metrics_path: /projects/REPLACE_PROJECT_UUID/metrics/
-  authorization:
-    credentials_file: /etc/prometheus-local/healthchecks-metrics-key
-  static_configs:
-    - targets: ["REPLACE_HEALTHCHECKS_HOST"]
-```
-
-The existing independent heartbeat must remain enabled even if this scrape
-is never configured. Optional jobs get scrape-down alerts after activation,
-but are not treated as expected when deliberately omitted.
-
-### Database and broker metrics
-
-PostgreSQL instances (arr, Atuin, Immich, Keycloak) and MongoDB have TCP
-checks, not database metrics. For query, lock, replication and connection
-health, provision a dedicated least-privilege monitoring user in each
-database and supply credentials to Alloy's postgres/mongodb exporters
-without embedding secrets in Git. MariaDB is offsite and should be
-monitored by an exporter on its own network. Mosquitto/Zigbee2MQTT require
-a broker-authorized exporter or Home Assistant entity metrics; the TCP
-check does not verify publish/subscribe. These credentials and offsite
-network locations have not been assumed or provisioned.
+The existing Alloy process provides embedded database exporters. Exportarr
+and MQTT exporters use opt-in profiles in their existing stacks, and
+Prometheus scrapes them, Kuma and Healthchecks directly. Alloy reads an
+optional host textfile inventory for missing-telemetry alerts. Follow the
+[authenticated exporter rollout](OPTIONAL_EXPORTERS.md) to prepare local
+credentials and activate groups incrementally.
 
 ## Alerts and rollout
 

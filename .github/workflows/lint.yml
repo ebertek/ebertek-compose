@@ -89,6 +89,9 @@ jobs:
             -v "$PWD:/rules:ro" -w /rules "$image" \
             check config --syntax-only prometheus.yml
           docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD:/rules:ro" -v "$PWD/optional:/etc/prometheus-extra:ro" -w /rules "$image" \
+            check config --syntax-only prometheus.yml
+          docker run --rm --entrypoint /bin/promtool \
             -v "$PWD:/rules:ro" -w /rules "$image" \
             check rules rules_alerts.yml rules_compat.yml
           docker run --rm --entrypoint /bin/promtool \
@@ -114,6 +117,24 @@ jobs:
             -e LOKI_URL=http://loki:3100/loki/api/v1/push \
             -v "$PWD/_persistent/loki:/etc/alloy:ro" \
             docker.io/grafana/alloy:v1.22.0 validate /etc/alloy/config.alloy
+
+      - name: Validate authenticated monitoring templates
+        run: |
+          bash -n Scripts/monitoring/ygg-exporters.sh
+          sh -n _persistent/loki/entrypoint.sh
+          config_dir="$(mktemp -d)"
+          cp _persistent/loki/config.alloy "$config_dir/"
+          cp _persistent/prometheus/optional/database.alloy "$config_dir/"
+          docker run --rm --entrypoint /bin/alloy \
+            -e ALLOY_HOST=pleiades \
+            -e ALLOY_DEPLOY_MODE=docker \
+            -e PROM_URL=http://prometheus:9090/api/v1/write \
+            -e LOKI_URL=http://loki:3100/loki/api/v1/push \
+            -e YGG_OPTIONAL_TEXTFILE_DIR=/rootfs/volume2/docker \
+            -v "$config_dir:/etc/alloy:ro" \
+            docker.io/grafana/alloy:v1.22.0 validate /etc/alloy
+          docker compose -f ygg-arr/compose.yaml --profile nfs --profile monitoring-arr config --quiet
+          docker compose -f ygg-hass/compose.yaml --profile nfs --profile monitoring-mqtt config --quiet
 
   renovate-config:
     name: Renovate configuration

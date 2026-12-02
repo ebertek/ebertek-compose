@@ -1,0 +1,20 @@
+---
+- job_name: exportarr
+  scrape_interval: 120s
+  scrape_timeout: 45s
+  static_configs:
+    - targets: ["10.4.21.1:19707"]
+      labels:
+        service_name: bazarr
+    - targets: ["10.4.21.1:19708"]
+      labels:
+        service_name: lidarr
+    - targets: ["10.4.21.1:19709"]
+      labels:
+        service_name: prowlarr
+    - targets: ["10.4.21.1:19710"]
+      labels:
+        service_name: radarr
+    - targets: ["10.4.21.1:19711"]
+      labels:
+        service_name: sonarr
