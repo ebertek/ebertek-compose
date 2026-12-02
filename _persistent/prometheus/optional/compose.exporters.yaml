@@ -1,0 +1,106 @@
+---
+name: ygg-optional-exporters
+
+networks:
+  monitoring:
+    external: true
+    name: ygg-mon_monitoring
+
+x-exportarr: &exportarr
+  image: "ghcr.io/onedr0p/exportarr:v2.3.0"
+  restart: unless-stopped
+  networks:
+    - monitoring
+  deploy:
+    resources:
+      limits:
+        cpus: "0.25"
+        memory: "128M"
+
+secrets:
+  bazarr-api-key:
+    file: /volume2/docker/monitoring-secrets/bazarr-api-key
+  lidarr-api-key:
+    file: /volume2/docker/monitoring-secrets/lidarr-api-key
+  prowlarr-api-key:
+    file: /volume2/docker/monitoring-secrets/prowlarr-api-key
+  radarr-api-key:
+    file: /volume2/docker/monitoring-secrets/radarr-api-key
+  sonarr-api-key:
+    file: /volume2/docker/monitoring-secrets/sonarr-api-key
+
+services:
+  exportarr-bazarr:
+    <<: *exportarr
+    profiles: ["arr"]
+    command: ["bazarr"]
+    environment:
+      API_KEY_FILE: "/run/secrets/bazarr-api-key"
+      ENABLE_ADDITIONAL_METRICS: "false"
+      PORT: "9707"
+      URL: "http://10.4.21.57:6767"
+    secrets:
+      - bazarr-api-key
+
+  exportarr-lidarr:
+    <<: *exportarr
+    profiles: ["arr"]
+    command: ["lidarr"]
+    environment:
+      API_KEY_FILE: "/run/secrets/lidarr-api-key"
+      ENABLE_ADDITIONAL_METRICS: "false"
+      PORT: "9707"
+      URL: "http://10.4.21.58:8686"
+    secrets:
+      - lidarr-api-key
+
+  exportarr-prowlarr:
+    <<: *exportarr
+    profiles: ["arr"]
+    command: ["prowlarr"]
+    environment:
+      API_KEY_FILE: "/run/secrets/prowlarr-api-key"
+      ENABLE_ADDITIONAL_METRICS: "false"
+      PORT: "9707"
+      URL: "http://10.4.21.54:9696"
+    secrets:
+      - prowlarr-api-key
+
+  exportarr-radarr:
+    <<: *exportarr
+    profiles: ["arr"]
+    command: ["radarr"]
+    environment:
+      API_KEY_FILE: "/run/secrets/radarr-api-key"
+      ENABLE_ADDITIONAL_METRICS: "false"
+      PORT: "9707"
+      URL: "http://10.4.21.55:7878"
+    secrets:
+      - radarr-api-key
+
+  exportarr-sonarr:
+    <<: *exportarr
+    profiles: ["arr"]
+    command: ["sonarr"]
+    environment:
+      API_KEY_FILE: "/run/secrets/sonarr-api-key"
+      ENABLE_ADDITIONAL_METRICS: "false"
+      PORT: "9707"
+      URL: "http://10.4.21.56:8989"
+    secrets:
+      - sonarr-api-key
+
+  mosquitto-exporter:
+    profiles: ["mqtt"]
+    image: "${MOSQUITTO_EXPORTER_IMAGE:-rommelandrea/mosquitto-exporter:latest}"
+    restart: unless-stopped
+    networks:
+      - monitoring
+    env_file: /volume2/docker/monitoring-secrets/mosquitto-exporter.env
+    environment:
+      BROKER_ENDPOINT: "tcp://10.4.21.67:1883"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: "128M"
