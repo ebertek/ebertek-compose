@@ -37,10 +37,10 @@ A listener is checked every 60 seconds with a five-second timeout.
 
 ## Optional authenticated native metrics
 
-The optional authenticated monitoring project uses a separate restricted
-Alloy collector, embedded database exporters and loopback-only ARR/MQTT
-exporters. The primary Alloy reads an optional host textfile inventory for independent
-missing-telemetry alerts, without requiring any new bind mount. Follow the
+The existing Alloy process provides embedded database exporters. Exportarr
+and MQTT exporters use opt-in profiles in their existing stacks, and
+Prometheus scrapes them, Kuma and Healthchecks directly. Alloy reads an
+optional host textfile inventory for missing-telemetry alerts. Follow the
 [authenticated exporter rollout](OPTIONAL_EXPORTERS.md) to prepare local
 credentials and activate groups incrementally.
 

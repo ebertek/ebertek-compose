@@ -34,7 +34,8 @@ for group in "$@"; do
 	esac
 done
 
-install -d -m 0700 "$root" "$root/collector-secrets" "$root/arr-secrets" "$root/config"
+install -d -m 0700 "$root" "$root/collector-secrets" "$root/arr-secrets"
+install -d -o 1028 -g 100 -m 0750 "$root/prometheus"
 exec 9>"$root/lock"
 flock -n 9 || die "Another monitoring rollout is running."
 touch "$root/compose.env"
@@ -166,6 +167,7 @@ prepare_mqtt() {
 		[[ $image =~ ^(docker.io/)?rommelandrea/mosquitto-exporter@sha256:[a-f0-9]{64}$ ]] || die "Could not resolve MQTT exporter digest"
 		printf 'MOSQUITTO_EXPORTER_IMAGE=%s\n' "$image" >>"$root/compose.env"
 	fi
+	grep '^MOSQUITTO_EXPORTER_IMAGE=' "$root/compose.env"
 }
 
 if [[ $mode == prepare ]]; then
@@ -190,74 +192,101 @@ if [[ $mode == prepare ]]; then
 	exit 0
 fi
 
-# Activation is additive: never remove existing groups during a later rollout.
+# Activation is additive. Exporter containers themselves are managed by
+# Komodo; this command enables their scrape jobs only after they are running.
 groups=("$@")
 if [[ -f $root/enabled-groups ]]; then
 	mapfile -t previous <"$root/enabled-groups"
 	groups+=("${previous[@]}")
 fi
 mapfile -t groups < <(printf '%s\n' "${groups[@]}" | sort -u)
-profiles=()
+
+stage=$(mktemp -d "$root/stage.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+mkdir "$stage/prometheus"
+db_enabled=false
 for group in "${groups[@]}"; do
 	case "$group" in
 	database)
 		for db in "${dbs[@]}" mongo; do
 			[[ -s $root/collector-secrets/$db.dsn ]] || die "Missing $db DSN; prepare database first"
 		done
+		db_enabled=true
 		;;
 	arr)
 		for app in "${apps[@]}"; do
 			[[ -s $root/arr-secrets/$app-api-key ]] || die "Missing $app API key; prepare arr first"
+			[[ $(docker inspect --format '{{.State.Running}}' "exportarr-$app" 2>/dev/null) == true ]] || die "Enable monitoring-arr in Komodo and deploy ygg-arr first"
 		done
-		profiles+=(--profile arr)
+		cp "$templates/arr.yml" "$stage/prometheus/"
 		;;
 	mqtt)
-		if [[ ! -s $root/mosquitto.env ]] || ! grep -q '^MOSQUITTO_EXPORTER_IMAGE=' "$root/compose.env"; then
-			die "Prepare mqtt first"
-		fi
-		profiles+=(--profile mqtt)
+		[[ -s $root/mosquitto.env ]] || die "Prepare mqtt first"
+		[[ $(docker inspect --format '{{.State.Running}}' mosquitto-exporter 2>/dev/null) == true ]] || die "Enable monitoring-mqtt in Komodo and deploy ygg-hass first"
+		cp "$templates/mqtt.yml" "$stage/prometheus/"
 		;;
-	kuma) [[ -s $root/collector-secrets/kuma-key ]] || die "Prepare kuma first" ;;
+	kuma)
+		[[ -s $root/collector-secrets/kuma-key ]] || die "Prepare kuma first"
+		cp "$templates/kuma.yml" "$stage/prometheus/"
+		cp "$root/collector-secrets/kuma-key" "$stage/prometheus/"
+		;;
 	healthchecks)
-		if [[ ! -s $root/collector-secrets/healthchecks-key ]] || ! grep -q '^HC_PROJECT_UUID=' "$root/compose.env"; then
-			die "Prepare healthchecks first"
-		fi
+		[[ -s $root/collector-secrets/healthchecks-key ]] || die "Prepare healthchecks first"
+		host=$(sed -n 's/^HC_METRICS_HOST=//p' "$root/compose.env")
+		uuid=$(sed -n 's/^HC_PROJECT_UUID=//p' "$root/compose.env")
+		[[ $host =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "Invalid Healthchecks hostname"
+		[[ $uuid =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]] || die "Invalid project UUID"
+		cat >"$stage/prometheus/healthchecks.yml" <<EOF
+---
+- job_name: healthchecks
+  scheme: https
+  metrics_path: /projects/$uuid/metrics/
+  authorization:
+    type: Bearer
+    credentials_file: /etc/prometheus-extra/healthchecks-key
+  static_configs:
+    - targets: ["$host"]
+EOF
+		cp "$root/collector-secrets/healthchecks-key" "$stage/prometheus/"
 		;;
 	*) die "Unknown persisted group: $group" ;;
 	esac
 done
 
-curl -fsS --max-time 10 http://10.4.21.83:9090/-/ready >/dev/null || die "Prometheus not reachable from the host"
-docker exec alloy test -d /rootfs/volume2/docker || die "Primary Alloy cannot see the host monitoring marker directory"
-stage=$(mktemp -d "$root/stage.XXXXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
-cp "$templates/collector.alloy" "$stage/"
-for group in "${groups[@]}"; do
-	cp "$templates/$group.alloy" "$stage/"
-done
+# Check the updated base deployment before touching runtime files.
+docker exec alloy test -d /run/alloy-config || die "Deploy the updated ygg-mon first"
+docker exec prometheus test -d /etc/prometheus-extra || die "Deploy the updated ygg-mon first"
+docker exec alloy test -d "/rootfs$root" || die "Alloy cannot see host monitoring configuration"
 
-# Validate the complete candidate graph before replacing the active files.
-docker run --rm --entrypoint /bin/alloy \
-	--env-file "$root/compose.env" \
-	-v "$stage:/etc/alloy-extra:ro" \
-	-v "$root/collector-secrets:/run/monitoring-secrets:ro" \
-	docker.io/grafana/alloy:v1.22.0 validate /etc/alloy-extra
-
-# The config directory is persistent, and never belongs to the Git checkout.
-# Keep the old contents for recovery until Compose has accepted the deployment.
-cp -a "$root/config" "$stage/previous"
-cp "$stage/"*.alloy "$root/config/"
-compose=(docker compose --env-file "$root/compose.env" -f "$templates/compose.exporters.yaml")
-if ! "${compose[@]}" "${profiles[@]}" config --quiet ||
-	! "${compose[@]}" "${profiles[@]}" up -d --wait --wait-timeout 60 ||
-	! "${compose[@]}" "${profiles[@]}" restart alloy-extra; then
-	find "$root/config" -maxdepth 1 -type f -name '*.alloy' -delete
-	cp -a "$stage/previous/." "$root/config/"
-	die "Optional stack deployment failed; previous config restored on disk. Check optional containers before retrying."
+if [[ $db_enabled == true ]]; then
+	mkdir "$stage/alloy"
+	cp "$here/../../_persistent/loki/config.alloy" "$stage/alloy/"
+	cp "$templates/database.alloy" "$stage/alloy/"
+	docker exec alloy alloy validate "/rootfs$stage/alloy"
 fi
 
-# Persistent, non-secret expected counts, independently scraped by primary
-# Alloy's existing node exporter. Use atomic replacement to avoid partial reads.
+# Prometheus runs as UID 1028/GID 100. Only its separately mounted
+# directory is readable by that user; the parent and other secrets are root-only.
+cp -a "$root/prometheus" "$stage/previous"
+for file in "$stage/prometheus/"*; do
+	[[ -f $file ]] || continue
+	install -o 1028 -g 100 -m 0400 "$file" "$root/prometheus/$(basename "$file")"
+done
+if ! docker exec prometheus promtool check config /etc/prometheus/prometheus.yml; then
+	find "$root/prometheus" -maxdepth 1 -type f -delete
+	cp -a "$stage/previous/." "$root/prometheus/"
+	die "Prometheus validation failed; previous optional scrape configuration restored"
+fi
+
+if [[ $db_enabled == true ]]; then
+	if ! cmp -s "$templates/database.alloy" "$root/database.alloy"; then
+		install -m 0600 "$templates/database.alloy" "$root/database.alloy"
+		docker restart alloy >/dev/null
+	fi
+fi
+docker kill --signal=HUP prometheus >/dev/null
+
+# Nonsecret expected counts are scraped by the primary node exporter.
 marker=$(mktemp /volume2/docker/.ygg-optional-monitoring.XXXXXXXX)
 {
 	printf '# HELP ygg_optional_expected_targets Expected authenticated monitoring targets by job.\n'
@@ -279,4 +308,4 @@ chmod 0644 "$marker"
 mv -- "$marker" /volume2/docker/ygg-optional-monitoring.prom
 printf '%s\n' "${groups[@]}" >"$root/enabled-groups"
 printf 'Enabled groups: %s\n' "${groups[*]}"
-printf '%s\n' 'Check Prometheus after two scrape intervals; the core monitoring stack was not restarted.'
+printf '%s\n' 'Verify live metrics in Prometheus after two scrape intervals.'

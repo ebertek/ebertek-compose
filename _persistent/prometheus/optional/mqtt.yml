@@ -1,0 +1,6 @@
+---
+- job_name: mosquitto
+  static_configs:
+    - targets: ["10.4.21.1:19234"]
+      labels:
+        service_name: mosquitto

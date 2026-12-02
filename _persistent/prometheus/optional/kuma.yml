@@ -1,0 +1,7 @@
+---
+- job_name: kuma
+  basic_auth:
+    username: ""
+    password_file: /etc/prometheus-extra/kuma-key
+  static_configs:
+    - targets: ["10.4.21.86:3001"]

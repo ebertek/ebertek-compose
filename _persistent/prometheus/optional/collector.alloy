@@ -1,6 +1,0 @@
-// Standalone collector: no host rootfs, Docker socket or public HTTP listener.
-prometheus.remote_write "local" {
-  endpoint {
-    url = "http://10.4.21.83:9090/api/v1/write"
-  }
-}

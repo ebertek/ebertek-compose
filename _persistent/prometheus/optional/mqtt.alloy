@@ -1,6 +1,0 @@
-prometheus.scrape "mqtt" {
-  job_name        = "mosquitto"
-  targets         = [{ "__address__" = "127.0.0.1:19234", "service_name" = "mosquitto" }]
-  scrape_interval = "60s"
-  forward_to      = [prometheus.remote_write.local.receiver]
-}
