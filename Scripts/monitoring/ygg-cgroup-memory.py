@@ -33,9 +33,7 @@ def read_values(path):
 
 def sample(root, now):
     """Return a complete snapshot; omit unsupported optional counters."""
-    lines = []
-    for metric, kind, help_text in METRICS:
-        lines.extend((f"# HELP {metric} {help_text}", f"# TYPE {metric} {kind}"))
+    samples = {metric: [] for metric, _, _ in METRICS}
 
     for scope in sorted((root / "system.slice").glob("docker-*.scope")):
         if not SCOPE.fullmatch(scope.name):
@@ -54,12 +52,12 @@ def sample(root, now):
         identity = f'id="/system.slice/{scope.name}"'
         for event in EVENTS:
             if event in events:
-                lines.append(
+                samples["ygg_cgroup_memory_events_total"].append(
                     f'ygg_cgroup_memory_events_total{{{identity},event="{event}"}} '
                     f"{int(events[event])}"
                 )
         for kind in SLABS:
-            lines.append(
+            samples["ygg_cgroup_memory_slab_bytes"].append(
                 f'ygg_cgroup_memory_slab_bytes{{{identity},kind="{kind}"}} '
                 f"{int(stats[kind])}"
             )
@@ -68,13 +66,19 @@ def sample(root, now):
             if kind not in ("some", "full"):
                 continue
             values = dict(field.split("=") for field in fields)
-            lines.append(
+            samples["ygg_cgroup_memory_pressure_seconds_total"].append(
                 "ygg_cgroup_memory_pressure_seconds_total"
                 f'{{{identity},scope="{kind}"}} '
                 f'{int(values["total"]) / 1_000_000:.6f}'
             )
 
-    lines.append(f"ygg_cgroup_memory_collected_timestamp_seconds {int(now)}")
+    samples["ygg_cgroup_memory_collected_timestamp_seconds"].append(
+        f"ygg_cgroup_memory_collected_timestamp_seconds {int(now)}"
+    )
+    lines = []
+    for metric, kind, help_text in METRICS:
+        lines.extend((f"# HELP {metric} {help_text}", f"# TYPE {metric} {kind}"))
+        lines.extend(samples[metric])
     return "\n".join(lines) + "\n"
 
 
