@@ -1,0 +1,15 @@
+[Unit]
+Description=Check Cloudflare edge connectivity from hc
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/ygg-ingress-probe --edge-heartbeat
+LoadCredential=heartbeat-url:/etc/ygg-monitoring/edge-heartbeat-url
+TimeoutStartSec=50s
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
