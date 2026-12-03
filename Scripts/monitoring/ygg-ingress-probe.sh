@@ -7,9 +7,11 @@ fetch=(curl --silent --show-error --proto '=https' --max-time 8
 	--retry 2 --retry-delay 2 --retry-max-time 25 --output "$response")
 
 failed=0
-if ! status=$("${fetch[@]}" --write-out '%{http_code}' https://hass.ebi.nu/api/) ||
-	[[ "$status" != 401 || $(<"$response") != '401: Unauthorized' ]]; then
-	echo 'Home Assistant API did not return the expected authentication response' >&2
+if ! status=$("${fetch[@]}" --write-out '%{http_code}' https://hass.ebi.nu/) ||
+	[[ "$status" != 200 ]] ||
+	! grep -Fq '<title>Home Assistant</title>' "$response" ||
+	! grep -Fq '<home-assistant>' "$response"; then
+	echo 'Home Assistant did not return the expected frontend response' >&2
 	failed=1
 fi
 
@@ -25,7 +27,7 @@ if ((failed)); then
 fi
 
 if [[ "${1:-}" == --probe-only ]]; then
-	echo 'Home Assistant API and Keycloak discovery responded as expected'
+	echo 'Home Assistant frontend and Keycloak discovery responded as expected'
 	exit 0
 fi
 
