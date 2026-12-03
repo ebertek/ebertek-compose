@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import re
 import sqlite3
 import subprocess
 import tempfile
@@ -30,6 +31,41 @@ def snapshot(source: Path) -> bytes:
         return copy.serialize()
 
 
+def encryption_command(recipient: Path, keyring: str) -> list[str]:
+    """Build the encryption command, requiring an exact subkey in PQC mode."""
+    executable = os.environ.get("HEALTHCHECKS_GPG_BIN", "gpg")
+    require_pqc = os.environ.get("HEALTHCHECKS_REQUIRE_PQC", "false")
+    fingerprint = os.environ.get("HEALTHCHECKS_GPG_SUBKEY", "")
+    if require_pqc not in ("true", "false"):
+        raise ValueError("Invalid PQC setting")
+    if require_pqc == "true" and not fingerprint:
+        raise ValueError("PQC requires an explicit encryption subkey")
+    if fingerprint and not re.fullmatch(
+        r"(?:[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})", fingerprint
+    ):
+        raise ValueError("Invalid encryption subkey fingerprint")
+    command = [executable, "--no-options", "--batch", "--homedir", keyring]
+    if not fingerprint:
+        return command + ["--recipient-file", str(recipient), "--encrypt"]
+
+    subprocess.run(
+        command + ["--import", str(recipient)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=True,
+        timeout=30,
+    )
+    if require_pqc == "true":
+        command.append("--require-pqc-encryption")
+    return command + [
+        "--trust-model",
+        "always",
+        "--recipient",
+        fingerprint + "!",
+        "--encrypt",
+    ]
+
+
 def encrypt(data: bytes, recipient: Path, output: Path) -> None:
     """Replace the previous encrypted snapshot only after encryption succeeds."""
     output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -40,16 +76,7 @@ def encrypt(data: bytes, recipient: Path, output: Path) -> None:
         temporary = Path(encrypted.name)
         try:
             subprocess.run(
-                [
-                    "gpg",
-                    "--no-options",
-                    "--batch",
-                    "--homedir",
-                    keyring,
-                    "--recipient-file",
-                    str(recipient),
-                    "--encrypt",
-                ],
+                encryption_command(recipient, keyring),
                 input=data,
                 stdout=encrypted,
                 stderr=subprocess.DEVNULL,
