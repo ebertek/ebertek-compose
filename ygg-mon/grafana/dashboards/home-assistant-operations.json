@@ -1,11 +1,7 @@
 {
   "uid": "home-assistant-operations",
   "title": "Home Assistant operations",
-  "tags": [
-    "home-assistant",
-    "reliability",
-    "energy"
-  ],
+  "tags": ["home-assistant", "reliability", "energy"],
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 1,
@@ -93,9 +89,7 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "values": false
         }
       },
@@ -151,9 +145,7 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "values": false
         }
       },
@@ -194,9 +186,7 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "values": false
         }
       },
@@ -237,9 +227,7 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
+          "calcs": ["lastNotNull"],
           "values": false
         }
       },
