@@ -25,11 +25,14 @@ probe() {
 		: >"$response"
 		: >"$headers"
 		code=0
-		metrics=$(curl --silent --proto '=https' --noproxy '*' \
+		metrics=$(curl --disable --silent --proto '=https' --noproxy '*' \
 			--connect-timeout 8 --max-time "$limit" \
 			--output "$response" --dump-header "$headers" \
 			--write-out '%{json}' "$url") || code=$?
-		status=$(jq -er '.http_code // 0' <<<"$metrics")
+		if ! status=$(jq -er '.http_code // 0' <<<"$metrics"); then
+			echo "Invalid curl diagnostics for $endpoint" >&2
+			return 1
+		fi
 		ray=$(awk 'tolower($1) == "cf-ray:" {gsub(/\r/, "", $2); ray=$2} END {print ray}' "$headers")
 		if [[ ! "$ray" =~ ^[[:xdigit:]]+-[[:upper:]]{3}$ ]]; then
 			ray=''
@@ -72,7 +75,9 @@ probe() {
 			--argjson attempt "$attempt" --argjson exit_code "$code" \
 			'{endpoint:$endpoint,attempt:$attempt,result:$result,severity:$severity,
 			recovered:($attempt > 1 and $result == "ok"),exit_code:$exit_code,
-			http_code,remote_ip,http_version,cf_ray:$ray,time_namelookup,time_connect,
+			http_code,remote_ip,ip_family:(if (.remote_ip // "") == "" then null
+			elif (.remote_ip | contains(":")) then 6 else 4 end),
+			http_version,cf_ray:$ray,time_namelookup,time_connect,
 			time_appconnect,time_starttransfer,time_total,size_download}' <<<"$metrics" || return 1
 		if [[ "$result" == ok ]]; then
 			return 0
@@ -89,7 +94,7 @@ heartbeat() {
 		return 2
 	fi
 	if ! status=$(printf 'url = "%s"\n' "$url" |
-		curl --config - --silent --fail --proto '=http' --noproxy '*' --max-time 5 \
+		curl --disable --config - --silent --fail --proto '=http' --noproxy '*' --max-time 5 \
 			--request POST --output /dev/null --write-out '%{http_code}') ||
 		[[ ! "$status" =~ ^2[0-9]{2}$ ]]; then
 		echo 'Local Healthchecks did not accept the heartbeat' >&2

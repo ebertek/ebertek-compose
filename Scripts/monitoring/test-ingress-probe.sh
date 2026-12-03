@@ -27,7 +27,7 @@ while (($#)); do
 	--config)
 		cat >/dev/null
 		touch "$MOCK_HEARTBEAT"
-		printf 200
+		printf '%s' "${MOCK_HEARTBEAT_STATUS:-200}"
 		exit 0
 		;;
 	https://*) url=$1 ;;
@@ -57,6 +57,10 @@ elif [[ "${SCENARIO:-}" == retry && "$url" == https://hass.ebi.nu/ && ! -f "$MOC
 	status=0
 elif [[ "${SCENARIO:-}" == portal && "$url" == https://hass.ebi.nu/ ]]; then
 	echo 'unexpected portal' >"$response"
+elif [[ "${SCENARIO:-}" == edge_fail && "$url" == https://hass.ebi.nu/cdn-cgi/trace ]]; then
+	status=503
+elif [[ "${SCENARIO:-}" == issuer && "$url" == https://keycloak.ebi.nu/* ]]; then
+	printf '%s' '{"issuer":"https://example.invalid"}' >"$response"
 fi
 printf '{"http_code":%s,"time_total":4,"remote_ip":"192.0.2.1"}\n' "$status"
 exit "$code"
@@ -72,16 +76,27 @@ SCENARIO=retry bash "$probe" >"$work/log"
 grep -q '"recovered":true' "$work/log"
 [[ -e "$MOCK_HEARTBEAT" ]]
 rm "$MOCK_HEARTBEAT"
-for scenario in fail portal; do
+for scenario in fail portal issuer; do
 	if SCENARIO=$scenario bash "$probe" >"$work/log"; then
 		echo "Expected $scenario to fail" >&2
 		exit 1
 	fi
 	[[ ! -e "$MOCK_HEARTBEAT" ]]
 done
+SCENARIO=edge_fail bash "$probe" --probe-only >"$work/log"
+if SCENARIO=edge_fail bash "$probe" --edge-heartbeat >"$work/log"; then
+	echo 'Expected edge failure to prevent heartbeat' >&2
+	exit 1
+fi
+[[ ! -e "$MOCK_HEARTBEAT" ]]
 bash "$probe" --edge-only >"$work/log"
 [[ ! -e "$MOCK_HEARTBEAT" ]]
 grep -q '"endpoint":"cloudflare_edge"' "$work/log"
 bash "$probe" --edge-heartbeat >"$work/log"
 [[ -e "$MOCK_HEARTBEAT" ]]
+rm "$MOCK_HEARTBEAT"
+if MOCK_HEARTBEAT_STATUS=302 bash "$probe" >"$work/log"; then
+	echo 'Expected heartbeat redirect to fail' >&2
+	exit 1
+fi
 echo 'Ingress probe synthetic checks passed'

@@ -50,7 +50,9 @@ if [[ "${1:-}" == --enable-edge || -f /etc/systemd/system/ygg-edge-probe.service
 		echo 'Invalid edge heartbeat destination' >&2
 		exit 2
 	fi
-	if cmp -s "$credential" /etc/ygg-monitoring/ingress-heartbeat-url; then
+	ingress_url=''
+	read -r ingress_url </etc/ygg-monitoring/ingress-heartbeat-url || [[ -n "$ingress_url" ]]
+	if [[ "$url" == "$ingress_url" ]]; then
 		echo 'Edge and ingress must use distinct heartbeat credentials' >&2
 		exit 2
 	fi

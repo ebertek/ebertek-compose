@@ -10,7 +10,7 @@ Each endpoint has two attempts (20 and 18 seconds, with a two-second delay),
 an eight-second connection timeout, and no internal curl retries. The existing
 90-second systemd timeout bounds the aggregate service. Valid slow responses
 still count as available. Journal JSON records endpoint, attempt, result,
-recovery, remote IP, CF-RAY and cumulative curl timings. Three seconds is slow
+recovery, remote IP and address family, CF-RAY and cumulative curl timings. Three seconds is slow
 and ten seconds is very slow; these fields are diagnostic, not separate alerts.
 
 ## Rollout on hc
@@ -31,8 +31,9 @@ journalctl -u ygg-ingress-probe.service -n 25 --no-pager
 
 Create a separate Healthchecks check named External Monitoring Connectivity
 with a five-minute period and grace allowing probe duration and timer jitter.
-Five minutes of grace is a reasonable starting point if one missed interval
-should be tolerated. Configure notification routing separately from public ingress.
+Three minutes of grace tolerates normal slow runs; seven minutes is a starting
+point if one missed interval should be tolerated. Configure notification routing
+separately from public ingress.
 Provision its distinct local ping URL in `/etc/ygg-monitoring/edge-heartbeat-url`
 (root:root, mode 0600, same format as the existing ingress credential). Do not
 put that URL in Git or logs.
