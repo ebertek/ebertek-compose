@@ -1,5 +1,6 @@
 """Exercise the cgroup collector against synthetic kernel files."""
 
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,9 +15,8 @@ class CollectorTest(unittest.TestCase):
     """Validate labels, units, optional counters and atomic failure handling."""
 
     def setUp(self):
-        self.root = Path(
-            self.enterContext(tempfile.TemporaryDirectory())
-        )  # pylint: disable=consider-using-with
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
         self.output = self.root / "sample.prom"
         (self.root / "cgroup.controllers").write_text("memory cpu\n", encoding="utf-8")
         self.scope = self.root / "system.slice" / SCOPE
