@@ -44,6 +44,90 @@ optional host textfile inventory for missing-telemetry alerts. Follow the
 [authenticated exporter rollout](OPTIONAL_EXPORTERS.md) to prepare local
 credentials and activate groups incrementally.
 
+## Pleiades cgroup memory contention
+
+The existing capacity alerts still use cAdvisor working set at 85%/95%.
+Working set includes reclaimable slab, so a high value is not by itself
+evidence of allocation stalls or a leak.
+
+The cgroup v2 collector reads only Docker systemd scopes under
+`/sys/fs/cgroup/system.slice`, publishes an atomic Prometheus textfile
+under `/volume2/docker`, and reuses the existing Alloy node exporter.
+No new exporter, secret, public route or privileged container is needed.
+Container identities are joined with cAdvisor by instance and cgroup ID.
+Counters are converted to rates before IDs are aggregated into stable
+Compose service labels. Unsupported optional event counters are omitted.
+
+### Install or update the collector
+
+After the merged deployment checkout has synchronized, run on Pleiades:
+
+```sh
+cd /home/docker/ygg-compose
+sudo install -D -o root -g root -m 0644 Scripts/monitoring/ygg-cgroup-memory.py /usr/local/libexec/ygg-cgroup-memory.py
+sudo install -o root -g root -m 0644 _persistent/prometheus/ygg-cgroup-memory.service /etc/systemd/system/
+sudo install -o root -g root -m 0644 _persistent/prometheus/ygg-cgroup-memory.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start ygg-cgroup-memory.service
+sudo systemctl enable --now ygg-cgroup-memory.timer
+sudo systemctl status ygg-cgroup-memory.timer --no-pager
+```
+
+The root-owned installed copy is intentional; a host timer must not
+execute a mutable deployment checkout as root. Repeat the install commands
+when the collector changes. Collection runs every 30 seconds; Alloy
+already reads the output directory. Once the new Prometheus rules load,
+missing telemetry alerts after ten minutes if the timer is not installed
+or the output remains stale. Samples older than three minutes are not
+used for contention or slab alerts.
+
+### Verify telemetry and alerts
+
+```sh
+sudo journalctl -u ygg-cgroup-memory.service -n 20 --no-pager
+docker exec prometheus promtool query instant http://localhost:9090 'time() - ygg_cgroup_memory_collected_timestamp_seconds{namespace="pleiades"}'
+docker exec prometheus promtool query instant http://localhost:9090 'ygg:container_memory_slab_bytes{name="immich"} / 1024^2'
+docker exec prometheus promtool query instant http://localhost:9090 'ygg:container_memory_pressure:percent5m{name="immich"}'
+docker exec prometheus promtool query instant http://localhost:9090 'ygg:container_memory_events:rate5m{name="immich"}'
+docker exec prometheus promtool query instant http://localhost:9090 'ALERTS{alertstate="firing",alertname=~"Ygg(Container.*|CgroupMemory.*|HostSwapActivity)"}'
+```
+
+Expect a recent collection timestamp and both slab and PSI series for
+Immich. Rate rules need at least two samples, and the five-minute rate
+window needs time to fill. Verify that every running Docker container
+has a matching cgroup series. Existing cAdvisor OOM metrics and host
+swap counters do not depend on the new collector.
+
+Initial alert thresholds (Pleiades only):
+
+- Full container memory PSI: warning above 0.5% for 10 minutes, critical
+  above 2% for 5 minutes. Both some and full PSI are recorded for diagnosis.
+- Hard-limit encounters: more than 10 events/second for 10 minutes.
+- Socket throttling: more than 1 event/second for 10 minutes.
+- Unreclaimable slab: above 512 MiB for 30 minutes; investigate, not proof
+  of a leak. Reclaimable slab is recorded without an independent alert.
+- Container OOM: any new cAdvisor OOM event in the last 10 minutes.
+- Host swap traffic: combined swap-in/out above 1 MiB/s (4 KiB pages)
+  with host memory PSI some above 0.5%, sustained for 15 minutes.
+  Swap occupancy alone does not alert.
+
+All rates use five-minute windows except OOM detection. Limit and socket
+events are indicators of possible contention, not counts of unique
+failures. The warning thresholds are starting points, to be tuned using
+production telemetry rather than a single snapshot. Critical PSI
+notifications inhibit the matching warning; existing Discord routing
+is retained.
+
+To roll back the collector, revert the corresponding rules first (to
+avoid missing-telemetry alerts), then disable the timer and remove its
+generated textfile:
+
+```sh
+sudo systemctl disable --now ygg-cgroup-memory.timer
+sudo systemctl stop ygg-cgroup-memory.service
+sudo rm -f /volume2/docker/ygg_cgroup_memory.prom
+```
+
 ## Alerts and rollout
 
 Alertmanager already sends warning and critical alerts and their resolved
