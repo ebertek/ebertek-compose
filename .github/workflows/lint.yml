@@ -40,6 +40,8 @@ jobs:
           # To report GitHub Actions status checks
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SAVE_SUPER_LINTER_SUMMARY: true
+          # The Grafana job regenerates and validates this exact jq output.
+          FILTER_REGEX_EXCLUDE: '(^|/)ygg-mon/grafana/dashboards/yggflare\.json$'
           VALIDATE_BIOME_FORMAT: false
           VALIDATE_BIOME_LINT: false
           VALIDATE_GIT_COMMITLINT: false
@@ -70,6 +72,18 @@ jobs:
               echo "Validating $file"
               docker compose -f "$file" config --quiet
             done
+
+  grafana-dashboard:
+    name: Grafana dashboard provisioning
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify the pinned dashboard and Grafana provisioning
+        run: Scripts/monitoring/check-yggflare-dashboard.sh
 
   prometheus-rules:
     name: Prometheus alert rules

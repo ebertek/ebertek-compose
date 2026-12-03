@@ -1,0 +1,11 @@
+---
+apiVersion: 1
+providers:
+  - allowUiUpdates: false
+    disableDeletion: true
+    name: yggflare
+    options:
+      path: /etc/grafana/yggflare-dashboards
+    orgId: 1
+    type: file
+    updateIntervalSeconds: 30
