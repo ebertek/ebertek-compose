@@ -23,10 +23,10 @@ route:
 inhibit_rules:
   - source_matchers:
       - severity="critical"
-      - alertname=~"YggHost(MemoryAvailableLow|MemoryPressureSome|MemoryPressureFull|CPUHigh|CPUPressure|IOPressure)|YggContainerMemoryHigh"
+      - alertname=~"YggHost(MemoryAvailableLow|MemoryPressureSome|MemoryPressureFull|CPUHigh|CPUPressure|IOPressure)|YggContainer(MemoryHigh|MemoryPressure)"
     target_matchers:
       - severity="warning"
-      - alertname=~"YggHost(MemoryAvailableLow|MemoryPressureSome|MemoryPressureFull|CPUHigh|CPUPressure|IOPressure)|YggContainerMemoryHigh"
+      - alertname=~"YggHost(MemoryAvailableLow|MemoryPressureSome|MemoryPressureFull|CPUHigh|CPUPressure|IOPressure)|YggContainer(MemoryHigh|MemoryPressure)"
     equal: [alertname, instance, namespace, service_name, name]
 
 receivers:
@@ -56,6 +56,15 @@ receivers:
           {{- else if eq $name "YggFrigateCameraNoFrames" -}}Frigate camera stream down
           {{- else if eq $name "YggCloudflareTunnelDisconnected" -}}Cloudflare Tunnel disconnected
           {{- else if eq $name "YggRedisUnavailable" -}}Redis unavailable
+          {{- else if eq $name "YggContainerMemoryHigh" -}}Container memory capacity
+          {{- else if eq $name "YggContainerMemoryPressure" -}}Container memory pressure
+          {{- else if eq $name "YggContainerMemoryLimitReclaim" -}}Container hard memory limit encounters
+          {{- else if eq $name "YggContainerSocketThrottling" -}}Container socket throttling
+          {{- else if eq $name "YggContainerSlabUnreclaimableHigh" -}}Container unreclaimable slab high
+          {{- else if eq $name "YggContainerOOM" -}}Container OOM event
+          {{- else if eq $name "YggHostSwapActivity" -}}Host swap activity with memory stalls
+          {{- else if eq $name "YggCgroupMemoryTelemetryMissing" -}}Cgroup memory collector missing
+          {{- else if eq $name "YggContainerCgroupMemoryMissing" -}}Container cgroup telemetry missing
           {{- else -}}{{ $name }}{{- end }}
         message: &discord_message |-
           {{- range $index, $alert := .Alerts -}}
