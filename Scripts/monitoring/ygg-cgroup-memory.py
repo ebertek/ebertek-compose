@@ -31,6 +31,33 @@ def read_values(path):
     return dict(line.split() for line in path.read_text(encoding="utf-8").splitlines())
 
 
+def append_scope_samples(samples, scope_name, events, stats, pressure):
+    """Append a complete Docker scope to its respective metric families."""
+    identity = f'id="/system.slice/{scope_name}"'
+    for event in EVENTS:
+        if event in events:
+            samples["ygg_cgroup_memory_events_total"].append(
+                f'ygg_cgroup_memory_events_total{{{identity},event="{event}"}} '
+                f"{int(events[event])}"
+            )
+    for kind in SLABS:
+        samples["ygg_cgroup_memory_slab_bytes"].append(
+            f'ygg_cgroup_memory_slab_bytes{{{identity},kind="{kind}"}} '
+            f"{int(stats[kind])}"
+        )
+    for row in pressure.splitlines():
+        kind, *fields = row.split()
+        if kind not in ("some", "full"):
+            continue
+        values = dict(field.split("=") for field in fields)
+        samples["ygg_cgroup_memory_pressure_seconds_total"].append(
+            "ygg_cgroup_memory_pressure_seconds_total"
+            f'{{{identity},scope="{kind}"}} '
+            f'{int(values["total"]) / 1_000_000:.6f}'
+        )
+
+
+
 def sample(root, now):
     """Return a complete snapshot; omit unsupported optional counters."""
     samples = {metric: [] for metric, _, _ in METRICS}
@@ -49,28 +76,7 @@ def sample(root, now):
                 continue
             raise
 
-        identity = f'id="/system.slice/{scope.name}"'
-        for event in EVENTS:
-            if event in events:
-                samples["ygg_cgroup_memory_events_total"].append(
-                    f'ygg_cgroup_memory_events_total{{{identity},event="{event}"}} '
-                    f"{int(events[event])}"
-                )
-        for kind in SLABS:
-            samples["ygg_cgroup_memory_slab_bytes"].append(
-                f'ygg_cgroup_memory_slab_bytes{{{identity},kind="{kind}"}} '
-                f"{int(stats[kind])}"
-            )
-        for row in pressure.splitlines():
-            kind, *fields = row.split()
-            if kind not in ("some", "full"):
-                continue
-            values = dict(field.split("=") for field in fields)
-            samples["ygg_cgroup_memory_pressure_seconds_total"].append(
-                "ygg_cgroup_memory_pressure_seconds_total"
-                f'{{{identity},scope="{kind}"}} '
-                f'{int(values["total"]) / 1_000_000:.6f}'
-            )
+        append_scope_samples(samples, scope.name, events, stats, pressure)
 
     samples["ygg_cgroup_memory_collected_timestamp_seconds"].append(
         f"ygg_cgroup_memory_collected_timestamp_seconds {int(now)}"
