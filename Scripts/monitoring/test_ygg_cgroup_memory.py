@@ -50,6 +50,7 @@ class CollectorTest(unittest.TestCase):
         )
 
     def test_metrics_and_optional_counters(self):
+        """Preserve kernel units and omit unavailable optional events."""
         self.collect()
         data = self.output.read_text(encoding="utf-8")
         identity = f'id="/system.slice/{SCOPE}"'
@@ -77,6 +78,7 @@ class CollectorTest(unittest.TestCase):
         self.assertEqual(self.output.stat().st_mode & 0o777, 0o644)
 
     def test_failed_collection_preserves_previous_snapshot(self):
+        """A persistent read failure must not refresh old samples."""
         self.collect()
         previous = self.output.read_bytes()
         (self.scope / "memory.stat").unlink()
@@ -85,6 +87,7 @@ class CollectorTest(unittest.TestCase):
         self.assertEqual(self.output.read_bytes(), previous)
 
     def test_no_docker_scopes(self):
+        """An empty Docker host still publishes a collection timestamp."""
         for path in self.scope.iterdir():
             path.unlink()
         self.scope.rmdir()
