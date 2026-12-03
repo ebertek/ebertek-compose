@@ -143,7 +143,7 @@ Main areas:
 ### [ygg-mon/](ygg-mon/)
 
 - **[alloy](https://hub.docker.com/r/grafana/alloy)**: Vendor-agnostic OpenTelemetry Collector distribution with programmable pipelines.
-- **[grafana](https://hub.docker.com/r/grafana/grafana)**: Analytics & monitoring solution.
+- **[grafana](https://hub.docker.com/r/grafana/grafana)**: Analytics & monitoring solution. See [Yggflare dashboard provisioning](ygg-mon/grafana/README.md).
 - **[mcp-grafana](https://github.com/grafana/mcp-grafana)**: Read-only Model Context Protocol server for Grafana, Prometheus metrics, and Loki logs.
 - **[kuma](https://github.com/louislam/uptime-kuma)**: Self-hosted uptime monitoring and status dashboard.
 - **[loki](https://hub.docker.com/r/grafana/loki)**: Cloud Native Log Aggregation.

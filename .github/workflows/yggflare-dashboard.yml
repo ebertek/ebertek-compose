@@ -1,0 +1,27 @@
+---
+name: Propose Yggflare dashboard update
+
+on: # yamllint disable-line rule:truthy
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch: null
+
+permissions: {}
+
+concurrency:
+  group: yggflare-dashboard
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: github.repository == 'ebertek/ebertek-compose' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout deployment source
+        uses: actions/checkout@v7
+      - name: Propose the reviewed deployment update
+        env:
+          GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+        run: Scripts/monitoring/propose-yggflare-dashboard.sh

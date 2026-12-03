@@ -168,6 +168,7 @@ services:
             editable: false
           - name: Prometheus
             type: prometheus
+            uid: PBFA97CFB590B2093
             url: http://prometheus:9090
             isDefault: false
             version: 1
@@ -228,6 +229,8 @@ services:
     volumes:
       - *tz
       - "/volume2/docker/grafana:/var/lib/grafana"
+      - "./grafana/provider.yaml:/etc/grafana/provisioning/dashboards/yggflare.yaml:ro"
+      - "./grafana/dashboards:/etc/grafana/yggflare-dashboards:ro"
 
   mcp-grafana:
     <<: *common
