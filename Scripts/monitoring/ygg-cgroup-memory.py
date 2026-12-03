@@ -28,7 +28,7 @@ METRICS = (
 
 def read_values(path):
     """Read a cgroup key/value file, including counters unknown to this collector."""
-    return dict(line.split() for line in path.read_text().splitlines())
+    return dict(line.split() for line in path.read_text(encoding="utf-8").splitlines())
 
 
 def sample(root, now):
@@ -43,7 +43,7 @@ def sample(root, now):
         try:
             events = read_values(scope / "memory.events")
             stats = read_values(scope / "memory.stat")
-            pressure = (scope / "memory.pressure").read_text().splitlines()
+            pressure = (scope / "memory.pressure").read_text(encoding="utf-8")
         except FileNotFoundError:
             # A container can disappear between enumeration and reading.
             # Do not publish a fresh partial snapshot for a persistent scope.
@@ -63,13 +63,14 @@ def sample(root, now):
                 f'ygg_cgroup_memory_slab_bytes{{{identity},kind="{kind}"}} '
                 f"{int(stats[kind])}"
             )
-        for row in pressure:
+        for row in pressure.splitlines():
             kind, *fields = row.split()
             if kind not in ("some", "full"):
                 continue
             values = dict(field.split("=") for field in fields)
             lines.append(
-                f'ygg_cgroup_memory_pressure_seconds_total{{{identity},scope="{kind}"}} '
+                "ygg_cgroup_memory_pressure_seconds_total"
+                f'{{{identity},scope="{kind}"}} '
                 f'{int(values["total"]) / 1_000_000:.6f}'
             )
 
@@ -80,7 +81,11 @@ def sample(root, now):
 def publish(output, data):
     """Atomically replace the textfile; failed runs leave the old timestamp."""
     with tempfile.NamedTemporaryFile(
-        mode="w", dir=output.parent, prefix=".ygg-cgroup-memory-", delete=False
+        mode="w",
+        encoding="utf-8",
+        dir=output.parent,
+        prefix=".ygg-cgroup-memory-",
+        delete=False,
     ) as handle:
         temporary = Path(handle.name)
         try:
