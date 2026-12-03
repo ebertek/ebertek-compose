@@ -40,6 +40,8 @@ done
 healthchecks_failed=0
 log "Starting hc-sync"
 
+# Optional settings in the existing env file: HEALTHCHECKS_GPG_BIN,
+# HEALTHCHECKS_GPG_SUBKEY (full fingerprint), HEALTHCHECKS_REQUIRE_PQC=true.
 recipient="$SCRIPT_DIR/healthchecks-backup-recipient.asc"
 if [ -e "$recipient" ]; then
 	if ! database_dir=$(docker volume inspect --format '{{.Mountpoint}}' tntphoto_healthchecks_data) ||
@@ -48,6 +50,9 @@ if [ -e "$recipient" ]; then
 		error "Healthchecks snapshot failed; continuing with existing hc backups"
 		healthchecks_failed=1
 	fi
+elif [ "${HEALTHCHECKS_REQUIRE_PQC:-false}" != "false" ] || [ -n "${HEALTHCHECKS_GPG_SUBKEY:-}" ]; then
+	error "Healthchecks snapshot failed: required encryption recipient is missing"
+	healthchecks_failed=1
 else
 	log "Healthchecks snapshot skipped: encryption recipient is not configured"
 fi
