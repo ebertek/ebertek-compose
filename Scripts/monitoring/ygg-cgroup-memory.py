@@ -57,7 +57,6 @@ def append_scope_samples(samples, scope_name, events, stats, pressure):
         )
 
 
-
 def sample(root, now):
     """Return a complete snapshot; omit unsupported optional counters."""
     samples = {metric: [] for metric, _, _ in METRICS}
