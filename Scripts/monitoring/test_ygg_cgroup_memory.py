@@ -14,7 +14,7 @@ class CollectorTest(unittest.TestCase):
     """Validate labels, units, optional counters and atomic failure handling."""
 
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))  # pylint: disable=consider-using-with
         self.output = self.root / "sample.prom"
         (self.root / "cgroup.controllers").write_text("memory cpu\n", encoding="utf-8")
         self.scope = self.root / "system.slice" / SCOPE
