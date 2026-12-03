@@ -50,7 +50,7 @@ if [ -e "$recipient" ]; then
 		error "Healthchecks snapshot failed; continuing with existing hc backups"
 		healthchecks_failed=1
 	fi
-elif [ "${HEALTHCHECKS_REQUIRE_PQC:-false}" != "false" ] || [ -n "${HEALTHCHECKS_GPG_SUBKEY:-}" ]; then
+elif [ "${HEALTHCHECKS_REQUIRE_PQC-false}" != "false" ] || [ -n "${HEALTHCHECKS_GPG_SUBKEY:-}" ]; then
 	error "Healthchecks snapshot failed: required encryption recipient is missing"
 	healthchecks_failed=1
 else
