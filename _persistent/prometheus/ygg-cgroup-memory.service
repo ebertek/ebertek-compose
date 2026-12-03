@@ -1,0 +1,14 @@
+[Unit]
+Description=Publish Docker cgroup memory metrics
+RequiresMountsFor=/volume2/docker
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/ygg-cgroup-memory.py
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/volume2/docker
+RestrictAddressFamilies=AF_UNIX
+UMask=0022
