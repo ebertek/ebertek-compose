@@ -13,8 +13,16 @@ SLABS = ("slab_reclaimable", "slab_unreclaimable")
 METRICS = (
     ("ygg_cgroup_memory_events_total", "counter", "Kernel cgroup memory events."),
     ("ygg_cgroup_memory_slab_bytes", "gauge", "Cgroup slab memory by kind."),
-    ("ygg_cgroup_memory_pressure_seconds_total", "counter", "Cgroup memory PSI stall time."),
-    ("ygg_cgroup_memory_collected_timestamp_seconds", "gauge", "Last successful collection time."),
+    (
+        "ygg_cgroup_memory_pressure_seconds_total",
+        "counter",
+        "Cgroup memory PSI stall time.",
+    ),
+    (
+        "ygg_cgroup_memory_collected_timestamp_seconds",
+        "gauge",
+        "Last successful collection time.",
+    ),
 )
 
 
