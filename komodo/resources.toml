@@ -575,7 +575,7 @@ async function run(server, terminal, command) {
 await run(
   "hc.ebi.nu",
   "action-git-pull-hc",
-  "git -C /root/ygg-compose pull --ff-only",
+  "git -C /root/ygg-compose pull --ff-only && bash /root/ygg-compose/Scripts/monitoring/sync-ingress-probe.sh",
 );
 
 await run(
