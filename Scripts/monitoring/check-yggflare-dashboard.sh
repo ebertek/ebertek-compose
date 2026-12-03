@@ -41,11 +41,11 @@ if ! curl --fail --silent --show-error --retry 25 --retry-all-errors --retry-del
 	exit 1
 fi
 jq -e --slurpfile expected "$dashboard" '
-  .meta.provisioned == true
-  and .dashboard.uid == $expected[0].uid
-  and [.dashboard.panels[].id] == [$expected[0].panels[].id]
-  and [.dashboard.panels[].fieldConfig] == [$expected[0].panels[].fieldConfig]
-  and [.dashboard.panels[].datasource.uid] == [$expected[0].panels[].datasource.uid]
+	.meta.provisioned == true
+	and .dashboard.uid == $expected[0].uid
+	and [.dashboard.panels[].id] == [$expected[0].panels[].id]
+	and [.dashboard.panels[].fieldConfig] == [$expected[0].panels[].fieldConfig]
+	and [.dashboard.panels[].datasource.uid] == [$expected[0].panels[].datasource.uid]
 ' "$scratch/live.json"
-curl --fail --silent --show-error --max-time 5 "http://$address/api/datasources/uid/$prometheus_uid" \
-	| jq -e --arg uid "$prometheus_uid" '.uid == $uid and .type == "prometheus"'
+curl --fail --silent --show-error --max-time 5 "http://$address/api/datasources/uid/$prometheus_uid" |
+	jq -e --arg uid "$prometheus_uid" '.uid == $uid and .type == "prometheus"'
