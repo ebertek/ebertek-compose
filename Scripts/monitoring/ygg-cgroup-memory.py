@@ -1,5 +1,8 @@
 """Publish Docker cgroup v2 memory diagnostics through node_exporter textfiles."""
 
+# The hyphenated filename is part of the deployed systemd collector interface.
+# pylint: disable=invalid-name
+
 import argparse
 import os
 import re
