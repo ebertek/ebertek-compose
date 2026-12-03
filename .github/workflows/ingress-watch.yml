@@ -21,9 +21,11 @@ jobs:
 
           status=$(curl --silent --show-error --proto '=https' --max-time 8 \
             --retry 2 --retry-delay 2 --retry-max-time 25 \
-            --output "$response" --write-out '%{http_code}' https://hass.ebi.nu/api/)
-          if [[ "$status" != 401 || $(cat "$response") != '401: Unauthorized' ]]; then
-            echo "::error::Home Assistant API returned an unexpected response (HTTP $status)"
+            --output "$response" --write-out '%{http_code}' https://hass.ebi.nu/)
+          if [[ "$status" != 200 ]] ||
+              ! grep -Fq '<title>Home Assistant</title>' "$response" ||
+              ! grep -Fq '<home-assistant>' "$response"; then
+            echo "::error::Home Assistant frontend returned an unexpected response (HTTP $status)"
             exit 1
           fi
 
@@ -36,4 +38,4 @@ jobs:
             exit 1
           fi
 
-          echo 'Home Assistant API and Keycloak discovery responded as expected'
+          echo 'Home Assistant frontend and Keycloak discovery responded as expected'
