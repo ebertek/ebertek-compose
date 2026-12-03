@@ -81,6 +81,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test cgroup memory textfile collector
+        run: python3 -m unittest discover -s Scripts/monitoring -p test_ygg_cgroup_memory.py
+
       - name: Validate and test Prometheus rules
         working-directory: _persistent/prometheus
         run: |
