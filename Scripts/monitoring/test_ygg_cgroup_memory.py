@@ -14,22 +14,23 @@ class CollectorTest(unittest.TestCase):
     """Validate labels, units, optional counters and atomic failure handling."""
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.output = self.root / "sample.prom"
-        (self.root / "cgroup.controllers").write_text("memory cpu\n")
+        (self.root / "cgroup.controllers").write_text("memory cpu\n", encoding="utf-8")
         self.scope = self.root / "system.slice" / SCOPE
         self.scope.mkdir(parents=True)
         (self.scope / "memory.events").write_text(
-            "max 244473\noom 0\noom_kill 0\nsock_throttled 167626\n"
+            "max 244473\noom 0\noom_kill 0\nsock_throttled 167626\n",
+            encoding="utf-8",
         )
         (self.scope / "memory.stat").write_text(
-            "anon 728145920\nslab_reclaimable 1360655155\nslab_unreclaimable 1918894\n"
+            "anon 728145920\nslab_reclaimable 1360655155\nslab_unreclaimable 1918894\n",
+            encoding="utf-8",
         )
         (self.scope / "memory.pressure").write_text(
             "some avg10=0.00 avg60=0.00 avg300=0.00 total=5846738\n"
-            "full avg10=0.00 avg60=0.00 avg300=0.00 total=5843951\n"
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=5843951\n",
+            encoding="utf-8",
         )
 
     def collect(self, check=True):
@@ -50,14 +51,15 @@ class CollectorTest(unittest.TestCase):
 
     def test_metrics_and_optional_counters(self):
         self.collect()
-        data = self.output.read_text()
+        data = self.output.read_text(encoding="utf-8")
         identity = f'id="/system.slice/{SCOPE}"'
         self.assertIn(
             f'ygg_cgroup_memory_events_total{{{identity},event="max"}} 244473',
             data,
         )
         self.assertIn(
-            f'ygg_cgroup_memory_events_total{{{identity},event="sock_throttled"}} 167626',
+            f'ygg_cgroup_memory_events_total{{{identity},event="sock_throttled"}} '
+            "167626",
             data,
         )
         self.assertIn(
@@ -87,7 +89,7 @@ class CollectorTest(unittest.TestCase):
             path.unlink()
         self.scope.rmdir()
         self.collect()
-        self.assertNotIn('id="/system.slice/', self.output.read_text())
+        self.assertNotIn('id="/system.slice/', self.output.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
