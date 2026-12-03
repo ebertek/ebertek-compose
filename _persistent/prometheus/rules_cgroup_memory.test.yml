@@ -1,0 +1,298 @@
+---
+rule_files:
+  - rules_alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  # Sustained contention; allow the full rate window and hold duration.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "1+0x100"
+      - series: 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+30x100"
+      - series: 'container_memory_working_set_bytes{job="integrations/docker",instance="pleiades:38080",namespace="test",service_name="example",name="example",image="example",id="/system.slice/docker-abc.scope"}'
+        values: "2500+0x100"
+      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
+        values: "0+1.5x100"
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
+        values: "0+600x100"
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
+        values: "0+90x100"
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_unreclaimable"}'
+        values: "629145600+0x100"
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_reclaimable"}'
+        values: "2147483648+0x100"
+      - series: 'node_vmstat_pswpin{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+6000x100"
+      - series: 'node_vmstat_pswpout{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+6000x100"
+      - series: 'node_pressure_memory_waiting_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+0.6x100"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: YggContainerMemoryPressure
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: YggContainerMemoryLimitReclaim
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: YggContainerSocketThrottling
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: YggContainerSlabUnreclaimableHigh
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: YggHostSwapActivity
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: YggCgroupMemoryTelemetryMissing
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: YggContainerCgroupMemoryMissing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggContainerMemoryPressure
+        exp_alerts:
+          - exp_labels:
+              instance: "pleiades:38080"
+              name: "example"
+              namespace: "test"
+              scope: "full"
+              service_name: "example"
+              severity: "warning"
+            exp_annotations:
+              description: "All non-idle tasks are stalled on memory during part of the measurement window. Check reclaim, swap and the memory limit."
+              summary: "Memory PSI full > 0.5% for example on pleiades:38080"
+          - exp_labels:
+              instance: "pleiades:38080"
+              name: "example"
+              namespace: "test"
+              scope: "full"
+              service_name: "example"
+              severity: "critical"
+            exp_annotations:
+              description: "All non-idle tasks are stalled on memory during part of the measurement window. Check reclaim, swap and the memory limit."
+              summary: "Memory PSI full > 2% for example on pleiades:38080"
+      - eval_time: 40m
+        alertname: YggContainerMemoryLimitReclaim
+        exp_alerts:
+          - exp_labels:
+              event: "max"
+              instance: "pleiades:38080"
+              name: "example"
+              namespace: "test"
+              service_name: "example"
+              severity: "warning"
+            exp_annotations:
+              description: "More than 10 max events per second; inspect slab, PSI and cgroup limits. Events do not necessarily imply allocation failures."
+              summary: "Sustained hard memory limit encounters for example on pleiades:38080"
+      - eval_time: 40m
+        alertname: YggContainerSocketThrottling
+        exp_alerts:
+          - exp_labels:
+              event: "sock_throttled"
+              instance: "pleiades:38080"
+              name: "example"
+              namespace: "test"
+              service_name: "example"
+              severity: "warning"
+            exp_annotations:
+              description: "More than one cgroup socket throttling event per second; inspect memory limits and network behavior."
+              summary: "Sustained socket throttling for example on pleiades:38080"
+      - eval_time: 40m
+        alertname: YggContainerSlabUnreclaimableHigh
+        exp_alerts:
+          - exp_labels:
+              instance: "pleiades:38080"
+              kind: "slab_unreclaimable"
+              name: "example"
+              namespace: "test"
+              service_name: "example"
+              severity: "warning"
+            exp_annotations:
+              description: "Review the kernel memory trend and workload; this threshold alone does not establish a leak."
+              summary: "Unreclaimable slab > 512 MiB for example on pleiades:38080"
+      - eval_time: 40m
+        alertname: YggHostSwapActivity
+        exp_alerts:
+          - exp_labels:
+              instance: "pleiades:38080"
+              job: "integrations/node_exporter"
+              namespace: "pleiades"
+              severity: "warning"
+            exp_annotations:
+              description: "Combined swap traffic exceeds 1 MiB/s with memory PSI some above 0.5%. Check workload pressure."
+              summary: "Sustained swap activity with memory stalls on pleiades:38080"
+      - eval_time: 40m
+        alertname: YggCgroupMemoryTelemetryMissing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggContainerCgroupMemoryMissing
+        exp_alerts: []
+
+  # Reclaimable slab alone and swap traffic without PSI are not contention.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "1+0x100"
+      - series: 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+30x100"
+      - series: 'container_memory_working_set_bytes{job="integrations/docker",instance="pleiades:38080",namespace="test",service_name="example",name="example",image="example",id="/system.slice/docker-abc.scope"}'
+        values: "2500+0x100"
+      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
+        values: "0+0x100"
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
+        values: "500000+0x100"
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
+        values: "90000+0x100"
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_unreclaimable"}'
+        values: "1048576+0x100"
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_reclaimable"}'
+        values: "2147483648+0x100"
+      - series: 'node_vmstat_pswpin{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+6000x100"
+      - series: 'node_vmstat_pswpout{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+6000x100"
+      - series: 'node_pressure_memory_waiting_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+0x100"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: YggContainerMemoryPressure
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggContainerMemoryLimitReclaim
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggContainerSocketThrottling
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggContainerSlabUnreclaimableHigh
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggHostSwapActivity
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggCgroupMemoryTelemetryMissing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggContainerCgroupMemoryMissing
+        exp_alerts: []
+
+  # A stale snapshot must not fire pressure, reclaim or slab alerts.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "1+0x100"
+      - series: 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+0x100"
+      - series: 'container_memory_working_set_bytes{job="integrations/docker",instance="pleiades:38080",namespace="test",service_name="example",name="example",image="example",id="/system.slice/docker-abc.scope"}'
+        values: "2500+0x100"
+      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
+        values: "0+1.5x100"
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
+        values: "0+600x100"
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
+        values: "0+90x100"
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_unreclaimable"}'
+        values: "629145600+0x100"
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_reclaimable"}'
+        values: "2147483648+0x100"
+      - series: 'node_vmstat_pswpin{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+0x100"
+      - series: 'node_vmstat_pswpout{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+0x100"
+      - series: 'node_pressure_memory_waiting_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+0x100"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: YggContainerMemoryPressure
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggContainerMemoryLimitReclaim
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggContainerSocketThrottling
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggContainerSlabUnreclaimableHigh
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggHostSwapActivity
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: YggCgroupMemoryTelemetryMissing
+        exp_alerts:
+          - exp_labels:
+              instance: "pleiades:38080"
+              job: "integrations/node_exporter"
+              namespace: "pleiades"
+              severity: "warning"
+            exp_annotations:
+              description: "Check the host ygg-cgroup-memory timer and node exporter textfile collection."
+              summary: "Cgroup memory telemetry stale or missing on pleiades:38080"
+      - eval_time: 40m
+        alertname: YggContainerCgroupMemoryMissing
+        exp_alerts: []
+
+  # Fresh collector but a missing per-container cgroup snapshot.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "1+0x100"
+      - series: 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+30x100"
+      - series: 'container_memory_working_set_bytes{job="integrations/docker",instance="pleiades:38080",namespace="test",service_name="example",name="example",image="example",id="/system.slice/docker-abc.scope"}'
+        values: "2500+0x100"
+      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
+        values: "0+0x100"
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
+        values: "0+0x100"
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
+        values: "0+0x100"
+      - series: 'node_vmstat_pswpin{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+0x100"
+      - series: 'node_vmstat_pswpout{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+0x100"
+      - series: 'node_pressure_memory_waiting_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+0x100"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: YggContainerCgroupMemoryMissing
+        exp_alerts:
+          - exp_labels:
+              id: "/system.slice/docker-abc.scope"
+              instance: "pleiades:38080"
+              name: "example"
+              namespace: "test"
+              service_name: "example"
+              severity: "warning"
+            exp_annotations:
+              description: "Check the Docker systemd cgroup path and textfile collector."
+              summary: "Cgroup memory telemetry missing for example on pleiades:38080"
+
+  # cAdvisor OOM counters work independently of the textfile collector.
+  - interval: 30s
+    input_series:
+      - series: 'container_oom_events_total{job="integrations/docker",instance="pleiades:38080",namespace="test",service_name="example",name="example",image="example",id="/system.slice/docker-abc.scope"}'
+        values: "0 1+0x48"
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: YggContainerOOM
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: YggContainerOOM
+        exp_alerts:
+          - exp_labels:
+              instance: "pleiades:38080"
+              name: "example"
+              namespace: "test"
+              service_name: "example"
+              severity: "critical"
+            exp_annotations:
+              description: "Check cgroup memory.events and the kernel journal for OOM kills."
+              summary: "Container OOM event observed for example on pleiades:38080"
+      - eval_time: 11m
+        alertname: YggContainerOOM
+        exp_alerts: []
