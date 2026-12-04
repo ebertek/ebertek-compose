@@ -255,18 +255,8 @@ def main():
 
 def config_check():
     """Run check_config and retain only counts from its diagnostics."""
-    cli = (
-        "docker",
-        "exec",
-        CONTAINER,
-        "python",
-        "-m",
-        "homeassistant",
-        "--script",
-        "check_config",
-        "--config",
-        "/config",
-    )
+    args = ("-m", "homeassistant", "--script", "check_config", "--config", "/config")
+    cli = ("docker", "exec", CONTAINER, "python", *args)
     config_rc, config_out, config_err = dry_command(cli, timeout=150)
     findings = {
         name: sum(
