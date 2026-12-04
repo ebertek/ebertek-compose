@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from difflib import unified_diff
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
@@ -564,10 +564,7 @@ def apply_plan(args, plan, source, live, base):
         return
     require(args.approval == approval, "Approval does not match the current plan")
     backup = args.state / (
-        "backup-"
-        + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        + "-"
-        + uuid4().hex[:8]
+        "backup-" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid4().hex[:8]
     )
     backup.mkdir(mode=0o700)
     snapshot(backup, live)
