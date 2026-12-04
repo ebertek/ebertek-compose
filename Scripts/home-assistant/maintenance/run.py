@@ -270,7 +270,8 @@ def config_check():
     config_rc, config_out, config_err = dry_command(cli, timeout=150)
     findings = {
         name: sum(
-            bool(re.search(pattern, line, re.I)) for line in config_out + config_err
+            bool(re.search(pattern, line, re.IGNORECASE))
+            for line in config_out + config_err
         )
         for name, pattern in {
             "error_lines": r"failed config|invalid config|\berror\b",
@@ -368,7 +369,9 @@ def log_matches(since):
     log_lines = (log.stdout + log.stderr).decode(errors="replace").splitlines()
     log_counts = Counter(
         {
-            key: sum(bool(re.search(pattern, line, re.I)) for line in log_lines)
+            key: sum(
+                bool(re.search(pattern, line, re.IGNORECASE)) for line in log_lines
+            )
             for key, pattern in LOG_PATTERNS.items()
         }
     )
@@ -415,7 +418,7 @@ def resource_snapshot(reports):
 
 def check(args, reports):
     """Check the installed configuration and save a private maintenance report."""
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     image = run("docker", "inspect", "--format", "{{.Image}}", CONTAINER)
     if image.returncode:
         raise RuntimeError("Cannot inspect the production Home Assistant container")
