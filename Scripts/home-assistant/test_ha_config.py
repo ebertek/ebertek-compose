@@ -246,9 +246,8 @@ class ReconciliationTest(unittest.TestCase):
             self.assertTrue((args.state / "validation.json").exists())
             with patch.object(
                 ha, "isolated", side_effect=ValueError("failed regression")
-            ):
-                with self.assertRaisesRegex(ValueError, "failed regression"):
-                    ha.run(args)
+            ), self.assertRaisesRegex(ValueError, "failed regression"):
+                ha.run(args)
             self.assertFalse((args.state / "validation.json").exists())
             args.operation = "plan"
             with self.assertRaisesRegex(ValueError, "Validate the exact source"):
