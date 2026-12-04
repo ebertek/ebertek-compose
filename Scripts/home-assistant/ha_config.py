@@ -553,7 +553,7 @@ def apply_plan(args, plan, source, live, base):
                 {
                     "approval_fingerprint": approval,
                     "paths": changed,
-                    "source_revision": revision,
+                    "source_revision": plan["revision"],
                     "manual_restart_review": any(
                         Path(n).parts[0] in RELOAD_REQUIRED for n in changed
                     ),

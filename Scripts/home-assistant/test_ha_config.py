@@ -108,6 +108,13 @@ class ReconciliationTest(unittest.TestCase):
             ), patch.object(
                 ha, "command", return_value=CompletedProcess([], 0, b"image\n", b"")
             ):
+                args.operation = "plan"
+                with patch("builtins.print") as output:
+                    ha.run(args)
+                self.assertEqual(
+                    json.loads(output.call_args.args[0])["source_revision"], "reviewed"
+                )
+                args.operation = "apply"
                 with self.assertRaises(ValueError):
                     ha.run(args)
                 self.assertEqual(ha.view(live, original), original)
