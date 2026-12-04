@@ -2,10 +2,10 @@
 
 import argparse
 import json
+import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
 import ha_config as ha

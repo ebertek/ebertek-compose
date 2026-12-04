@@ -3,19 +3,19 @@
 
 import argparse
 import base64
-from contextlib import contextmanager
-from datetime import datetime, timezone
-from difflib import unified_diff
 import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from difflib import unified_diff
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 FORBIDDEN = {
@@ -329,7 +329,7 @@ def isolated(args, source):
             bad = label == "configuration" and re.search(
                 rb"failed config|invalid config|\berror\b|\bwarning\b|deprecat",
                 result.stdout + result.stderr,
-                re.I,
+                re.IGNORECASE,
             )
             require(
                 result.returncode == 0 and not bad,
@@ -586,7 +586,7 @@ def run(args):
         require(args.approval == approval, "Approval does not match the current plan")
         backup = args.state / (
             "backup-"
-            + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
             + "-"
             + uuid4().hex[:8]
         )
