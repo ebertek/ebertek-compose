@@ -178,3 +178,4 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s Scripts/home-assistant
+      - run: python3 -m unittest discover -s Scripts/home-assistant/maintenance

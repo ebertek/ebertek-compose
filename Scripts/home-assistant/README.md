@@ -80,6 +80,26 @@ reconciliation. Validate the restored files before starting Home Assistant.
 Older receipts require revalidation. A baseline created by earlier tooling
 must be reconciled with the verified live target before reuse.
 
+## Phase 5 maintenance
+
+On Pleiades, run the versioned maintenance runner against the installed
+Phase 5 checkers, baselines, and report directory.
+
+```bash
+python3 /home/docker/ygg-compose/Scripts/home-assistant/maintenance/run.py
+```
+
+The runner reads the adopted reconciliation baseline for managed files and
+the local `maintenance/approved-baseline.json` for the wider configuration
+scope. A GUI edit appears as drift until it is reconciled. The
+`--record-approved-baseline` option records only the wider scope and refuses
+to advance it while managed drift exists. The runner uses existing local sudo
+access to obtain fingerprints from the private reconciliation state.
+
+The checkers, state, and reports are under `/volume2/docker/hass/modernization`
+on Pleiades. Keep baselines, reports, and any optional API token file on the
+host. The CI drift tests use synthetic files and simulated Docker responses.
+
 ## Komodo
 
 Use separate opt-in actions for status, export, isolated validation, plan and
