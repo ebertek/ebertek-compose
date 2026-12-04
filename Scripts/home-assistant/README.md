@@ -9,9 +9,10 @@ configuration. Compose and Komodo stack redeployments never call this tool.
 
 ## Operator workflow
 
-Use a private state directory outside both trees and a reviewed immutable merge
-revision. Set the following arguments for the local project. The installed
-operator must be able to read and preserve ownership of all allowlisted files.
+Run on the Home Assistant Docker host using its local Docker engine. Use a
+private state directory outside both trees and a reviewed immutable merge
+revision. The operator must be able to read and preserve file ownership. The
+live path must be the container's writable `/config` bind mount.
 
 ```bash
 bundle=/path/to/merged/ygg-hass/ha-config
@@ -20,21 +21,20 @@ state=/path/to/private/reconciliation-state
 rev=REVIEWED_MERGED_COMMIT
 tool=(python3 Scripts/home-assistant/ha_config.py --source "$bundle" --ref "$rev" --live "$live" --state "$state")
 "${tool[@]}" status
-"${tool[@]}" validate --editor "$bundle/validation/check-editor-compatibility.py" \
-  --fixture-secrets "$bundle/validation/secrets.fixture.yaml" \
-  --prepare-fixtures "$bundle/validation/prepare-fixtures.py" \
-  --fixture-dirs "$bundle/validation/directories.json" \
-  --dependency "$live/custom_components"
+"${tool[@]}" validate
 "${tool[@]}" plan
 ```
 
-Validation uses the exact local image ID of the installed container and
-the project’s existing editor checker in a network-disconnected disposable
-container. Gitleaks must be on PATH or supplied with `--scanner`. For
-project-specific fixtures use the documented private paths. Do not mount live
-registry data, databases, log directories, actual credentials or Docker
-sockets. The validator accepts only explicit read-only custom dependency
-mounts. Re-run after the production image or source changes.
+Validation runs the secret scan, fixture preparation, `check_config`, editor
+checks and project regressions. It reads all fixtures and checkers from the
+reviewed Git revision and runs the Home Assistant checks in the installed
+image with networking disabled. Any explicit fixture or checker arguments
+must match the committed bytes. The disposable container gets private,
+read-only snapshots of installed `custom_components` and `deps` directories
+when present. Keep runtime registries, databases, logs, credentials and Docker
+sockets out of the rehearsal. Gitleaks must be on PATH or supplied with
+`--scanner`. A failed run clears the prior receipt. Revalidate after a revision,
+container or dependency change.
 
 Status classifies unchanged, source-only, live-only, concurrent, equal
 independent changes, missing files, unbased files, and unexpected files in the
@@ -55,24 +55,28 @@ three-way comparison material against the deployed baseline, including
 conflicts. Even a clean auto-merge is just a review candidate. Keep the primary
 GUI files byte-preserving and free of unsupported YAML tags.
 
-Plan is read-only. After separate approval, run `apply --approval FINGERPRINT`
-using the same source revision, image and state. Use `--dry-run` to print the
-recomputed plan without copying. A changed input invalidates the fingerprint.
-Close GUI editors during the copy. The tool serializes its own invocations and
-rechecks each live file immediately before replacement. The GUI is a separate
-writer and does not participate in this lock. The copy preserves file mode and
-ownership and does not reload or restart Home Assistant.
+Plan reports the target, file changes and whether the container must be
+stopped. After separate approval, run `apply --approval FINGERPRINT` using the
+same revision, container, mount and state. Use `--dry-run` to recompute the
+plan. A zero-copy adoption can run while Home Assistant is running.
 
-Secure backups are timestamped in the private state directory. After copying,
-run the existing project maintenance runner and editor check. Review active
-automations, scripts, appliance cycles, incidents and backups before any
-targeted reload. Some changes need normal restart approval. Confirm the
-relevant live configuration and natural traces as appropriate before recording
-the baseline with `finalize --approval FINGERPRINT`. Record later verification
-gates separately. Failed or interrupted copies can use `rollback --approval
-FINGERPRINT` if every current file is either the pre-copy or approved version.
-If a GUI edit has intervened, use the backup for manual reconciliation. After
-rollback repeat validation and any approved reload before resuming changes.
+For changes that write files, review active automations, scripts, appliance
+cycles and backups before the approved maintenance window. Stop the Home
+Assistant container and keep host-side editors and other config writers
+quiescent. The tool checks the original mount and stopped container before
+replacements and preserves file ownership and mode. After a successful copy,
+start the same container with separate authorization. Run the existing
+maintenance and editor checks and confirm relevant runtime behavior before
+recording the baseline with `finalize --approval FINGERPRINT`.
+
+The tool records a private backup and transaction before copying. After a
+failed or interrupted copy, keep Home Assistant stopped and run
+`rollback --approval FINGERPRINT` against the original container and mount.
+Rollback accepts only files matching the pre-copy or approved bytes. If an
+unrelated edit or target change intervenes, use the backup for manual
+reconciliation. Validate the restored files before starting Home Assistant.
+Older receipts require revalidation. A baseline created by earlier tooling
+must be reconciled with the verified live target before reuse.
 
 ## Komodo
 

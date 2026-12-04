@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -27,6 +28,21 @@ FORBIDDEN = {
 }
 EXTENSIONS = {".yaml", ".yml", ".jinja", ".md"}
 RELOAD_REQUIRED = {"configuration.yaml", "custom_templates"}
+VALIDATION_FILES = {
+    "editor": "check-editor-compatibility.py",
+    "fixture_secrets": "secrets.fixture.yaml",
+    "fixture_dirs": "directories.json",
+    "prepare_fixtures": "prepare-fixtures.py",
+    "regression": "check-local-patches.py",
+}
+VALIDATION_CHECKS = [
+    "secret scan",
+    "fixture preparation",
+    "configuration",
+    "editor",
+    "regression",
+]
+DEPENDENCY_DIRS = ("custom_components", "deps")
 
 
 class ReconciliationError(ValueError):
@@ -142,7 +158,7 @@ def bundle(path, ref=None):
         names = members(manifest)
         return None, view(path / "files", names), missing_files(path / "files", names)
     top = Path(os.fsdecode(git(path, "rev-parse", "--show-toplevel").strip()))
-    rel = path.relative_to(top).as_posix()
+    rel = path.resolve().relative_to(top).as_posix()
     revision = (
         git(top, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
         .decode()
@@ -201,7 +217,7 @@ def reconcile(base, source, live):
     return "concurrent"
 
 
-def write(path, content, preserve=False):
+def write(path, content, preserve=False, before_replace=None):
     """Replace one file atomically and sync its parent directory."""
     mode = uid = gid = None
     if preserve:
@@ -218,10 +234,17 @@ def write(path, content, preserve=False):
             out.write(content)
             out.flush()
             os.fsync(out.fileno())
+            if before_replace is not None:
+                before_replace()
             temp.replace(path)
         finally:
             temp.unlink(missing_ok=True)
-    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    sync_directory(path.parent)
+
+
+def sync_directory(path):
+    """Persist changes to directory entries."""
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)
     finally:
@@ -269,26 +292,120 @@ def scan(scanner, root):
     )
 
 
-def validation_mounts(root, dependencies):
-    """Mount only the isolated bundle and explicit read-only code dependencies."""
-    mounts = ["-v", f"{root}:/config"]
-    for dependency in dependencies:
-        dependency = dependency.absolute()
-        require(
-            dependency.is_dir() and dependency.name in {"custom_components", "deps"},
-            "Only custom_components and deps can be mounted for validation",
-        )
-        mounts += ["-v", f"{dependency}:/config/{dependency.name}:ro"]
-    return mounts
-
-
-def isolated(args, source):
-    """Run existing checks in the installed image with networking disconnected."""
+def inspect_target(args):
+    """Identify the container and its local writable config bind mount."""
+    result = command("docker", "inspect", "--type", "container", args.container)
+    require(result.returncode == 0, "Cannot inspect Home Assistant container")
+    (container,) = json.loads(result.stdout)
+    live = args.live.resolve(strict=True)
+    mounts = [m for m in container["Mounts"] if m["Destination"] == "/config"]
     require(
-        args.editor and args.fixture_secrets,
-        "Supply the installed editor checker and inert secrets fixture",
+        len(mounts) == 1
+        and mounts[0]["Type"] == "bind"
+        and mounts[0]["RW"]
+        and Path(mounts[0]["Source"]).resolve(strict=True) == live
+        and not any(
+            m["Destination"].startswith("/config/") for m in container["Mounts"]
+        )
+        and live.is_dir(),
+        "Live directory must match the container's writable /config bind mount",
     )
+    info = live.stat()
+    return {
+        "container": container["Id"],
+        "image": container["Image"],
+        "path": str(live),
+        "device": info.st_dev,
+        "inode": info.st_ino,
+    }, container["State"]["Status"]
+
+
+def check_target(args, expected, *, stopped=False):
+    """Require the same target, with Home Assistant stopped before file writes."""
+    target, status = inspect_target(args)
+    require(target == expected, "Live target changed since the approved operation")
+    require(
+        not stopped or status == "exited",
+        "Stop Home Assistant before changing live files",
+    )
+
+
+def validation_assets(args, revision):
+    """Read validation code and fixtures from the reviewed bundle commit."""
+    require(revision, "Validation requires a reviewed Git revision")
+    top = Path(os.fsdecode(git(args.source, "rev-parse", "--show-toplevel").strip()))
+    folder = (args.source.resolve().relative_to(top) / "validation").as_posix()
+    listing = git(top, "ls-tree", "-r", "-z", revision, "--", folder + "/")
+    blobs = {}
+    for row in listing.split(b"\0"):
+        if row:
+            attributes, path = row.split(b"\t", 1)
+            mode, kind, object_id = attributes.split()
+            if mode == b"100644" and kind == b"blob":
+                blobs[os.fsdecode(path)] = object_id.decode()
+    assets = {}
+    for key, name in VALIDATION_FILES.items():
+        blob = blobs.get(f"{folder}/{name}")
+        require(blob, "Reviewed revision must contain all validation files")
+        content = git(top, "cat-file", "blob", blob)
+        override = getattr(args, key)
+        require(
+            not override or override.read_bytes() == content,
+            "Supplied validation file differs from the reviewed revision",
+        )
+        assets[key] = content
+    return assets
+
+
+def dependency_paths(args, live):
+    """Select the installed code directories under the verified config mount."""
+    paths = {}
+    for name in DEPENDENCY_DIRS:
+        path = confined(live, name)
+        if path.exists():
+            require(path.is_dir(), "Installed dependency must be a directory")
+            paths[name] = path
+    require(
+        all(p.resolve(strict=True) in paths.values() for p in args.dependency),
+        "Use only installed dependencies under the verified config mount",
+    )
+    return paths
+
+
+def dependency_hashes(paths):
+    """Fingerprint directory layout and file contents without following symlinks."""
+    result = {}
+    for name, root in paths.items():
+        entries = {}
+        for directory, dirs, files in os.walk(
+            root, followlinks=False, onerror=raise_walk_error
+        ):
+            parent = Path(directory)
+            for entry in dirs + files:
+                path = parent / entry
+                mode = path.lstat().st_mode
+                key = path.relative_to(root).as_posix()
+                if stat.S_ISDIR(mode):
+                    entries[key] = None
+                else:
+                    require(
+                        stat.S_ISREG(mode), "Unsupported validation dependency entry"
+                    )
+                    with path.open("rb") as stream:
+                        entries[key] = hashlib.file_digest(stream, "sha256").hexdigest()
+        result[name] = digest(canonical(entries))
+    return result
+
+
+def raise_walk_error(error):
+    """Abort dependency hashing when a directory cannot be read."""
+    raise error
+
+
+def isolated(args, source, assets, dependencies, expected_dependencies, image):
+    """Run all checks using reviewed inputs and a private dependency snapshot."""
     scopes = [
+        ("fixture preparation", ["-"], assets["prepare_fixtures"]),
         (
             "configuration",
             [
@@ -302,36 +419,36 @@ def isolated(args, source):
             ],
             None,
         ),
-        ("editor", ["-"], args.editor.read_bytes()),
+        ("editor", ["-"], assets["editor"]),
+        ("regression", ["-"], assets["regression"]),
     ]
-    if args.prepare_fixtures:
-        scopes.insert(
-            0, ("fixture preparation", ["-"], args.prepare_fixtures.read_bytes())
-        )
-    if args.regression:
-        scopes.append(("regression", ["-"], args.regression.read_bytes()))
-    image = command("docker", "inspect", "--format", "{{.Image}}", args.container)
-    require(image.returncode == 0, "Cannot identify the installed Home Assistant image")
-    image_id = image.stdout.decode().strip()
     with tempfile.TemporaryDirectory(dir=args.state) as tmp:
-        root = Path(tmp)
+        root = Path(tmp) / "config"
+        root.mkdir()
         snapshot(root, source)
-        if args.fixture_dirs:
-            for name in json.loads(args.fixture_dirs.read_bytes()):
-                parts = PurePosixPath(name).parts
-                require(
-                    parts
-                    and name == "/".join(parts)
-                    and all(
-                        part not in {"/", ".."} and not part.startswith(".")
-                        for part in parts
-                    ),
-                    "Invalid synthetic directory",
-                )
-                confined(root, name).mkdir(parents=True, exist_ok=True)
+        for name in json.loads(assets["fixture_dirs"]):
+            parts = PurePosixPath(name).parts
+            require(
+                parts
+                and name == "/".join(parts)
+                and all(
+                    part not in {"/", ".."} and not part.startswith(".")
+                    for part in parts
+                ),
+                "Invalid synthetic directory",
+            )
+            confined(root, name).mkdir(parents=True, exist_ok=True)
         scan(args.scanner, root)
-        write(root / "secrets.yaml", args.fixture_secrets.read_bytes())
-        mounts = validation_mounts(root, args.dependency)
+        write(root / "secrets.yaml", assets["fixture_secrets"])
+        staged = {name: Path(tmp) / name for name in dependencies}
+        mounts = ["-v", f"{root}:/config"]
+        for name, path in staged.items():
+            shutil.copytree(dependencies[name], path, symlinks=True)
+            mounts += ["-v", f"{path}:/config/{name}:ro"]
+        require(
+            dependency_hashes(staged) == expected_dependencies,
+            "Installed dependencies changed while staging validation",
+        )
         for label, script, stdin in scopes:
             result = command(
                 "docker",
@@ -352,7 +469,7 @@ def isolated(args, source):
                 *mounts,
                 "--entrypoint",
                 "python",
-                image_id,
+                image,
                 *script,
                 stdin=stdin,
             )
@@ -366,12 +483,18 @@ def isolated(args, source):
                 f"Isolated {label} validation failed",
             )
             print(f"Isolated {label} validation passed")
-    return image_id
 
 
-def validation_record(revision, source, image):
-    """Bind validation to source bytes, revision and local image."""
-    return {"revision": revision, "source": fingerprints(source), "image": image}
+def validation_record(revision, source, target, assets, dependencies):
+    """Bind a full validation pass to its exact inputs and live target."""
+    return {
+        "revision": revision,
+        "source": fingerprints(source),
+        "target": target,
+        "assets": fingerprints(assets),
+        "dependencies": dependencies,
+        "checks": VALIDATION_CHECKS,
+    }
 
 
 def prepared(expected, source, live, base, receipt):
@@ -385,6 +508,10 @@ def prepared(expected, source, live, base, receipt):
         not base or set(base["files"]) == set(source),
         "Allowlist changes need a separately reviewed baseline migration",
     )
+    require(
+        not base or base.get("live") == live_identity(expected["target"]),
+        "Baseline belongs to a different live directory",
+    )
     old = decode(base["files"]) if base else {}
     states = {k: reconcile(old.get(k), source[k], live[k]) for k in source}
     acceptable = {"unchanged", "source-only", "identical-changes", "unbased-identical"}
@@ -397,12 +524,19 @@ def prepared(expected, source, live, base, receipt):
         "source": expected["source"],
         "live": fingerprints(live),
         "baseline": digest(canonical(base)),
-        "image": expected["image"],
+        "target": expected["target"],
+        "validation": digest(canonical(expected)),
     }
 
 
-def restore(live_root, target, expected):
+def live_identity(target):
+    """Keep the live directory baseline usable after a container recreation."""
+    return {key: target[key] for key in ("path", "device", "inode")}
+
+
+def restore(args, live_target, target, expected):
     """Copy approved bytes while checking each current live file."""
+    live_root = Path(live_target["path"])
     require(
         fingerprints(view(live_root, expected)) == expected,
         "Live files changed since the approved operation",
@@ -412,7 +546,12 @@ def restore(live_root, target, expected):
         current = path.read_bytes()
         require(digest(current) == expected[name], "Concurrent live edit detected")
         if data != current:
-            write(path, data, preserve=True)
+
+            def recheck():
+                check_target(args, live_target, stopped=True)
+                require(path.read_bytes() == current, "Concurrent live edit detected")
+
+            write(path, data, preserve=True, before_replace=recheck)
 
 
 def display_merge(args, base, source, live):
@@ -510,8 +649,11 @@ def finish_transaction(args, pending):
         pending and pending["id"] == args.approval,
         "Approval does not match the recorded operation",
     )
+    target = pending["plan"].get("target")
+    require(target, "Legacy transaction requires manual recovery from its backup")
+    check_target(args, target)
     after = pending["plan"]["source"]
-    actual = view(args.live, after)
+    actual = view(Path(target["path"]), after)
     hashes = fingerprints(actual)
     before = decode(pending["before"])
     if args.operation == "rollback":
@@ -526,15 +668,21 @@ def finish_transaction(args, pending):
         print("Dry run: matching transaction and live fingerprints")
         return
     if args.operation == "rollback":
-        restore(args.live, before, hashes)
+        check_target(args, target, stopped=hashes != prior)
+        restore(args, target, before, hashes)
         write_json(baseline_path, pending["baseline"])
         pending_path.unlink()
+        sync_directory(args.state)
         print("Restored prior files; run validation and any approved reload")
         return
     require(not pending.get("finalized"), "Transaction already finalized")
     write_json(
         baseline_path,
-        {"revision": pending["plan"]["revision"], "files": encode(actual)},
+        {
+            "revision": pending["plan"]["revision"],
+            "files": encode(actual),
+            "live": live_identity(target),
+        },
     )
     pending["finalized"] = True
     write_json(pending_path, pending)
@@ -554,6 +702,8 @@ def apply_plan(args, plan, source, live, base):
                     "approval_fingerprint": approval,
                     "paths": changed,
                     "source_revision": plan["revision"],
+                    "live_target": plan["target"]["path"],
+                    "requires_stopped_container": bool(changed),
                     "manual_restart_review": any(
                         Path(n).parts[0] in RELOAD_REQUIRED for n in changed
                     ),
@@ -563,6 +713,7 @@ def apply_plan(args, plan, source, live, base):
         )
         return
     require(args.approval == approval, "Approval does not match the current plan")
+    check_target(args, plan["target"], stopped=bool(changed))
     backup = args.state / (
         "backup-" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid4().hex[:8]
     )
@@ -576,10 +727,8 @@ def apply_plan(args, plan, source, live, base):
     }
     write_json(backup / "transaction.json", transaction)
     write_json(pending_path, transaction)
-    restore(args.live, source, plan["live"])
-    print(
-        "Copied approved bytes; validate, review active runs, reload and verify before finalize"
-    )
+    restore(args, plan["target"], source, plan["live"])
+    print("Recorded approved transaction; verify live configuration before finalize")
 
 
 def status_summary(revision, source, live, base, extra):
@@ -607,21 +756,46 @@ def run(args):
         "Keep private reconciliation state outside source and live trees",
     )
     with private_state(args.state):
-        base = read_json(args.state / "baseline.json")
         receipt_path = args.state / "validation.json"
+        if args.operation == "validate":
+            require(not args.dry_run, "Validation has no dry-run mode")
+            if receipt_path.exists():
+                receipt_path.unlink()
+                sync_directory(args.state)
+        base = read_json(args.state / "baseline.json")
         pending = read_json(args.state / "pending.json")
         if args.operation in {"finalize", "rollback"}:
             finish_transaction(args, pending)
             return
 
         revision, source, extra = bundle(args.source, args.ref)
-        if args.operation == "validate":
+        if args.operation in {"validate", "plan", "apply"}:
             require(
                 not extra and all(value is not None for value in source.values()),
                 "Unexpected or missing bundle files",
             )
-            image = isolated(args, source)
-            write_json(receipt_path, validation_record(revision, source, image))
+            target, _ = inspect_target(args)
+            live_root = Path(target["path"])
+            assets = validation_assets(args, revision)
+            dependencies = dependency_paths(args, live_root)
+            hashes = dependency_hashes(dependencies)
+            expected = validation_record(revision, source, target, assets, hashes)
+            if args.operation == "validate":
+                isolated(args, source, assets, dependencies, hashes, target["image"])
+                check_target(args, target)
+                require(
+                    dependency_hashes(dependency_paths(args, live_root)) == hashes,
+                    "Installed dependencies changed during validation",
+                )
+                write_json(receipt_path, expected)
+                return
+            require(
+                not pending or pending.get("finalized"),
+                "Previous operation requires verification or rollback",
+            )
+            live = view(live_root, source)
+            plan = prepared(expected, source, live, base, read_json(receipt_path))
+            apply_plan(args, plan, source, live, base)
             return
 
         live = view(args.live, source)
@@ -636,25 +810,7 @@ def run(args):
                 not extra and all(value is not None for value in source.values()),
                 "Unexpected or missing bundle files",
             )
-            if args.operation == "export":
-                export(args, live, source, base)
-                return
-            require(
-                not pending or pending.get("finalized"),
-                "Previous operation requires verification or rollback",
-            )
-            image = command(
-                "docker", "inspect", "--format", "{{.Image}}", args.container
-            )
-            require(
-                image.returncode == 0,
-                "Cannot identify the installed Home Assistant image",
-            )
-            expected = validation_record(
-                revision, source, image.stdout.decode().strip()
-            )
-            plan = prepared(expected, source, live, base, read_json(receipt_path))
-            apply_plan(args, plan, source, live, base)
+            export(args, live, source, base)
 
 
 def main():
