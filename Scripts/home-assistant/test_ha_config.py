@@ -292,6 +292,48 @@ class ReconciliationTest(unittest.TestCase):
                 [assets["prepare_fixtures"], assets["editor"], assets["regression"]],
             )
 
+    def test_spook_link_is_preserved_in_read_only_dependency_snapshot(self):
+        """Resolve absolute /config links in the container's mount namespace."""
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            installed = root / "installed" / "custom_components"
+            integration = "spook/integrations/spook_calibration"
+            ha.snapshot(installed, {integration + "/__init__.py": b"fixture code"})
+            ha.snapshot(installed, {"spook/other/__init__.py": b"fixture code"})
+            link = installed / "spook_calibration"
+            target = Path("/config/custom_components") / integration
+            link.symlink_to(target)
+            dependencies = {"custom_components": installed}
+            receipt = ha.dependency_hashes(dependencies)
+
+            stage = root / "stage"
+            stage.mkdir()
+            mounts = ha.dependency_mounts(stage, dependencies, receipt)
+            staged = stage / "custom_components"
+            self.assertEqual(mounts, ["-v", f"{staged}:/config/custom_components:ro"])
+            self.assertEqual((staged / link.name).readlink(), target)
+            self.assertEqual(
+                ha.dependency_hashes({"custom_components": staged}), receipt
+            )
+
+            link.unlink()
+            link.symlink_to("/config/custom_components/spook/other")
+            self.assertNotEqual(ha.dependency_hashes(dependencies), receipt)
+
+    def test_dependency_links_cannot_leave_their_mount(self):
+        """Keep host and other container paths outside dependency snapshots."""
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            installed = root / "custom_components"
+            installed.mkdir()
+            link = installed / "integration"
+            for target in ("/config/secrets.yaml", "/config/custom_components/../deps"):
+                with self.subTest(target=target):
+                    link.symlink_to(target)
+                    with self.assertRaisesRegex(ValueError, "Dependency link"):
+                        ha.dependency_hashes({"custom_components": installed})
+                    link.unlink()
+
     def test_running_container_blocks_writes_but_allows_zero_copy_adoption(self):
         """Require a stopped container only if an operation changes files."""
         with self.transaction_fixture() as (

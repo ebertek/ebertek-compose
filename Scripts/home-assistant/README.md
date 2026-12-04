@@ -31,7 +31,9 @@ reviewed Git revision and runs the Home Assistant checks in the installed
 image with networking disabled. Any explicit fixture or checker arguments
 must match the committed bytes. The disposable container gets private,
 read-only snapshots of installed `custom_components` and `deps` directories
-when present. Keep runtime registries, databases, logs, credentials and Docker
+when present. Links to files and directories within the same dependency mount
+are preserved, including Spook's absolute `/config/custom_components/` links.
+Keep runtime registries, databases, logs, credentials and Docker
 sockets out of the rehearsal. Gitleaks must be on PATH or supplied with
 `--scanner`. A failed run clears the prior receipt. Revalidate after a revision,
 container or dependency change.

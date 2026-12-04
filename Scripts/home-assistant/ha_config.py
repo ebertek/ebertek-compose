@@ -371,8 +371,43 @@ def dependency_paths(args, live):
     return paths
 
 
+def dependency_link(root, name, path):
+    """Validate a link against the dependency's path inside the container."""
+    raw_target = os.readlink(path)
+    target = PurePosixPath(raw_target)
+    if target.is_absolute():
+        mount = PurePosixPath("/config") / name
+        require(
+            target.is_relative_to(mount), "Dependency link points outside its mount"
+        )
+        target = target.relative_to(mount)
+    else:
+        target = path.parent.relative_to(root) / target
+    require(".." not in target.parts, "Dependency link contains parent traversal")
+    destination = confined(root, target.as_posix())
+    mode = destination.lstat().st_mode
+    require(
+        (stat.S_ISDIR(mode) or stat.S_ISREG(mode))
+        and not path.is_relative_to(destination),
+        "Dependency link has an unsupported target",
+    )
+    return {"link": raw_target}
+
+
+def dependency_entry(root, name, path):
+    """Fingerprint a directory, regular file or contained dependency link."""
+    mode = path.lstat().st_mode
+    if stat.S_ISDIR(mode):
+        return None
+    if stat.S_ISLNK(mode):
+        return dependency_link(root, name, path)
+    require(stat.S_ISREG(mode), "Unsupported validation dependency entry")
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def dependency_hashes(paths):
-    """Fingerprint directory layout and file contents without following symlinks."""
+    """Fingerprint dependency contents and link targets without dereferencing links."""
     result = {}
     for name, root in paths.items():
         entries = {}
@@ -382,16 +417,8 @@ def dependency_hashes(paths):
             parent = Path(directory)
             for entry in dirs + files:
                 path = parent / entry
-                mode = path.lstat().st_mode
                 key = path.relative_to(root).as_posix()
-                if stat.S_ISDIR(mode):
-                    entries[key] = None
-                else:
-                    require(
-                        stat.S_ISREG(mode), "Unsupported validation dependency entry"
-                    )
-                    with path.open("rb") as stream:
-                        entries[key] = hashlib.file_digest(stream, "sha256").hexdigest()
+                entries[key] = dependency_entry(root, name, path)
         result[name] = digest(canonical(entries))
     return result
 
