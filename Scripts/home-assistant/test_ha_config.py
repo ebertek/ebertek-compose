@@ -134,6 +134,33 @@ class ReconciliationTest(unittest.TestCase):
                 self.assertEqual(ha.view(live, original), original)
                 self.assertEqual(ha.read_json(state / "baseline.json"), revised)
 
+    def test_stage_gui_change_with_no_upload(self):
+        """Export GUI-originated bytes only after a successful private scan."""
+        original = {"scripts.yaml": b"title: original\n"}
+        edited = {"scripts.yaml": b"title: GUI edit\n"}
+        base = {"revision": "previous", "files": ha.encode(original)}
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            args = argparse.Namespace(
+                output=root / "export", state=root, dry_run=False, scanner="fixture"
+            )
+            with patch.object(ha, "scan") as scan:
+                ha.export(args, edited, original, base)
+            scan.assert_called_once()
+            self.assertEqual(ha.view(args.output, edited), edited)
+
+    def test_conflict_preview_stays_private(self):
+        """Write conflict markers to a review tree and keep original inputs."""
+        original = {"scripts.yaml": b"title: original\n"}
+        source = {"scripts.yaml": b"title: source\n"}
+        live = {"scripts.yaml": b"title: live\n"}
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            args = argparse.Namespace(output=root / "review", state=root)
+            ha.display_merge(args, {"files": ha.encode(original)}, source, live)
+            self.assertIn(b"<<<<<<< live", (args.output / "scripts.yaml").read_bytes())
+            self.assertEqual(live["scripts.yaml"], b"title: live\n")
+
 
 if __name__ == "__main__":
     unittest.main()
