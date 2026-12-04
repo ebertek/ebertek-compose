@@ -1,0 +1,123 @@
+"""Reconciliation tests. All writes are confined to temporary directories."""
+
+import argparse
+import json
+from pathlib import Path
+from subprocess import CompletedProcess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import ha_config as ha
+
+
+class ReconciliationTest(unittest.TestCase):
+    def test_change_classes(self):
+        for base, source, live, expected in (
+            (b"a", b"a", b"a", "unchanged"),
+            (b"a", b"b", b"a", "source-only"),
+            (b"a", b"a", b"b", "live-only"),
+            (b"a", b"b", b"c", "concurrent"),
+            (b"a", b"b", b"b", "identical-changes"),
+            (None, b"a", b"a", "unbased-identical"),
+            (None, b"a", b"b", "unbased-different"),
+            (b"a", None, b"a", "missing"),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(ha.reconcile(base, source, live), expected)
+
+    def test_reject_runtime_paths(self):
+        for value in (
+            "../secrets.yaml",
+            ".storage/core.config",
+            "secrets.yaml",
+            "credentials/secrets.yaml",
+            "/tmp/file.yaml",
+            "a.db",
+            "backups/recovery.yaml",
+            "a/../configuration.yaml",
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                ha.members(json.dumps([value]).encode())
+
+    def test_refuses_concurrent_and_stale_validation(self):
+        src = {"scripts.yaml": b"source"}
+        base = {"revision": "old", "files": ha.encode({"scripts.yaml": b"base"})}
+        rc = {"revision": "new", "source": ha.fingerprints(src), "image": "image"}
+        with self.assertRaises(ValueError):
+            ha.prepared("new", src, {"scripts.yaml": b"GUI"}, base, rc, "image")
+        with self.assertRaises(ValueError):
+            ha.prepared("new", src, {"scripts.yaml": b"base"}, base, rc, "other")
+        self.assertIn(
+            "source",
+            ha.prepared("new", src, {"scripts.yaml": b"base"}, base, rc, "image"),
+        )
+
+    def test_refuses_symlink(self):
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "scripts.yaml").symlink_to(root / "configuration.yaml")
+            with self.assertRaises(ValueError):
+                ha.view(root, ["scripts.yaml"])
+
+    def test_apply_finalize_and_partial_rollback(self):
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            state, live = root / "state", root / "live"
+            live.mkdir()
+            state.mkdir(mode=0o700)
+            original = {
+                "scripts.yaml": b"old script\n",
+                "automations.yaml": b"old automation\n",
+            }
+            updated = {
+                "scripts.yaml": b"new script\n",
+                "automations.yaml": b"new automation\n",
+            }
+            revised = {"revision": "original", "files": ha.encode(original)}
+            ha.snapshot(live, original)
+            ha.write_json(state / "baseline.json", revised)
+            receipt = {
+                "revision": "reviewed",
+                "source": ha.fingerprints(updated),
+                "image": "image",
+            }
+            ha.write_json(state / "validation.json", receipt)
+            plan = ha.prepared("reviewed", updated, original, revised, receipt, "image")
+            args = argparse.Namespace(
+                operation="apply",
+                state=state,
+                source=root / "source",
+                live=live,
+                ref="reviewed",
+                container="fixture",
+                approval="wrong",
+                dry_run=False,
+            )
+            with patch.object(
+                ha, "bundle", return_value=("reviewed", updated, [])
+            ), patch.object(
+                ha, "command", return_value=CompletedProcess([], 0, b"image\n", b"")
+            ):
+                with self.assertRaises(ValueError):
+                    ha.run(args)
+                self.assertEqual(ha.view(live, original), original)
+                args.approval = ha.digest(ha.canonical(plan))
+                ha.run(args)
+                self.assertEqual(ha.view(live, updated), updated)
+                self.assertEqual(ha.read_json(state / "baseline.json"), revised)
+                args.operation = "finalize"
+                ha.run(args)
+                self.assertEqual(
+                    ha.read_json(state / "baseline.json")["revision"], "reviewed"
+                )
+                args.operation = "rollback"
+                # One path was already restored before a simulated interruption.
+                ha.snapshot(live, {"scripts.yaml": original["scripts.yaml"]})
+                ha.run(args)
+                self.assertEqual(ha.view(live, original), original)
+                self.assertEqual(ha.read_json(state / "baseline.json"), revised)
+
+
+if __name__ == "__main__":
+    unittest.main()
