@@ -2,17 +2,20 @@
 
 import argparse
 import json
+import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
 import ha_config as ha
 
 
 class ReconciliationTest(unittest.TestCase):
+    """Verify safety guards and the private transaction lifecycle."""
+
     def test_change_classes(self):
+        """Differentiate live, source, concurrent and missing changes."""
         for base, source, live, expected in (
             (b"a", b"a", b"a", "unchanged"),
             (b"a", b"b", b"a", "source-only"),
@@ -27,6 +30,7 @@ class ReconciliationTest(unittest.TestCase):
                 self.assertEqual(ha.reconcile(base, source, live), expected)
 
     def test_reject_runtime_paths(self):
+        """Reject runtime or traversal paths in the manifest."""
         for value in (
             "../secrets.yaml",
             ".storage/core.config",
@@ -41,19 +45,23 @@ class ReconciliationTest(unittest.TestCase):
                 ha.members(json.dumps([value]).encode())
 
     def test_refuses_concurrent_and_stale_validation(self):
+        """Refuse ambiguous drift or a changed image."""
         src = {"scripts.yaml": b"source"}
         base = {"revision": "old", "files": ha.encode({"scripts.yaml": b"base"})}
         rc = {"revision": "new", "source": ha.fingerprints(src), "image": "image"}
         with self.assertRaises(ValueError):
-            ha.prepared("new", src, {"scripts.yaml": b"GUI"}, base, rc, "image")
+            ha.prepared(rc, src, {"scripts.yaml": b"GUI"}, base, rc)
         with self.assertRaises(ValueError):
-            ha.prepared("new", src, {"scripts.yaml": b"base"}, base, rc, "other")
+            ha.prepared(
+                dict(rc, image="other"), src, {"scripts.yaml": b"base"}, base, rc
+            )
         self.assertIn(
             "source",
-            ha.prepared("new", src, {"scripts.yaml": b"base"}, base, rc, "image"),
+            ha.prepared(rc, src, {"scripts.yaml": b"base"}, base, rc),
         )
 
     def test_refuses_symlink(self):
+        """Keep managed paths inside their declared root."""
         with TemporaryDirectory() as work:
             root = Path(work)
             (root / "scripts.yaml").symlink_to(root / "configuration.yaml")
@@ -61,6 +69,7 @@ class ReconciliationTest(unittest.TestCase):
                 ha.view(root, ["scripts.yaml"])
 
     def test_apply_finalize_and_partial_rollback(self):
+        """Restore approved bytes after a simulated partial rollback."""
         with TemporaryDirectory() as work:
             root = Path(work)
             state, live = root / "state", root / "live"
@@ -83,7 +92,7 @@ class ReconciliationTest(unittest.TestCase):
                 "image": "image",
             }
             ha.write_json(state / "validation.json", receipt)
-            plan = ha.prepared("reviewed", updated, original, revised, receipt, "image")
+            plan = ha.prepared(receipt, updated, original, revised, receipt)
             args = argparse.Namespace(
                 operation="apply",
                 state=state,
