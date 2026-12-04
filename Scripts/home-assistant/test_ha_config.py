@@ -278,7 +278,8 @@ class ReconciliationTest(unittest.TestCase):
             assets["fixture_dirs"] = b"[]"
             success = CompletedProcess([], 0, b"", b"")
             with patch.object(ha, "command", return_value=success) as command:
-                ha.isolated(args, {"scripts.yaml": b"example"}, assets, {}, {}, "image")
+                receipt = {"target": {"image": "image"}, "dependencies": {}}
+                ha.isolated(args, {"scripts.yaml": b"example"}, assets, {}, receipt)
             calls = command.call_args_list
             self.assertEqual(len(calls), 5)
             self.assertEqual(calls[0].args[0], "gitleaks")
@@ -338,9 +339,10 @@ class ReconciliationTest(unittest.TestCase):
                     raise OSError("simulated interruption")
                 write(path, content, preserve, before_replace)
 
-            with patch.object(ha, "write", side_effect=interrupted):
-                with self.assertRaisesRegex(OSError, "simulated interruption"):
-                    ha.run(args)
+            with patch.object(
+                ha, "write", side_effect=interrupted
+            ), self.assertRaisesRegex(OSError, "simulated interruption"):
+                ha.run(args)
             self.assertEqual(
                 ha.view(args.live, original),
                 {

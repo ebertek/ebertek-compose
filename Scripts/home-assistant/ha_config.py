@@ -340,9 +340,8 @@ def validation_assets(args, revision):
     for row in listing.split(b"\0"):
         if row:
             attributes, path = row.split(b"\t", 1)
-            mode, kind, object_id = attributes.split()
-            if mode == b"100644" and kind == b"blob":
-                blobs[os.fsdecode(path)] = object_id.decode()
+            if attributes.startswith(b"100644 blob "):
+                blobs[os.fsdecode(path)] = attributes.rsplit(b" ", 1)[-1].decode()
     assets = {}
     for key, name in VALIDATION_FILES.items():
         blob = blobs.get(f"{folder}/{name}")
@@ -402,7 +401,55 @@ def raise_walk_error(error):
     raise error
 
 
-def isolated(args, source, assets, dependencies, expected_dependencies, image):
+def dependency_mounts(directory, dependencies, expected):
+    """Stage dependency bytes and return read-only mounts for the check."""
+    staged = {name: directory / name for name in dependencies}
+    mounts = []
+    for name, path in staged.items():
+        shutil.copytree(dependencies[name], path, symlinks=True)
+        mounts += ["-v", f"{path}:/config/{name}:ro"]
+    require(
+        dependency_hashes(staged) == expected,
+        "Installed dependencies changed while staging validation",
+    )
+    return mounts
+
+
+def run_isolated_check(label, script, stdin, mounts, image):
+    """Run one sandboxed check and keep its diagnostic output private."""
+    result = command(
+        "docker",
+        "run",
+        "--rm",
+        "-i",
+        "--network",
+        "none",
+        "--read-only",
+        "--tmpfs",
+        "/tmp:rw,noexec,nosuid,nodev",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--user",
+        f"{os.geteuid()}:{os.getegid()}",
+        *mounts,
+        "--entrypoint",
+        "python",
+        image,
+        *script,
+        stdin=stdin,
+    )
+    bad = label == "configuration" and re.search(
+        rb"failed config|invalid config|\berror\b|\bwarning\b|deprecat",
+        result.stdout + result.stderr,
+        re.IGNORECASE,
+    )
+    require(result.returncode == 0 and not bad, f"Isolated {label} validation failed")
+    print(f"Isolated {label} validation passed")
+
+
+def isolated(args, source, assets, dependencies, receipt):
     """Run all checks using reviewed inputs and a private dependency snapshot."""
     scopes = [
         ("fixture preparation", ["-"], assets["prepare_fixtures"]),
@@ -440,49 +487,10 @@ def isolated(args, source, assets, dependencies, expected_dependencies, image):
             confined(root, name).mkdir(parents=True, exist_ok=True)
         scan(args.scanner, root)
         write(root / "secrets.yaml", assets["fixture_secrets"])
-        staged = {name: Path(tmp) / name for name in dependencies}
         mounts = ["-v", f"{root}:/config"]
-        for name, path in staged.items():
-            shutil.copytree(dependencies[name], path, symlinks=True)
-            mounts += ["-v", f"{path}:/config/{name}:ro"]
-        require(
-            dependency_hashes(staged) == expected_dependencies,
-            "Installed dependencies changed while staging validation",
-        )
+        mounts += dependency_mounts(Path(tmp), dependencies, receipt["dependencies"])
         for label, script, stdin in scopes:
-            result = command(
-                "docker",
-                "run",
-                "--rm",
-                "-i",
-                "--network",
-                "none",
-                "--read-only",
-                "--tmpfs",
-                "/tmp:rw,noexec,nosuid,nodev",
-                "--cap-drop",
-                "ALL",
-                "--security-opt",
-                "no-new-privileges",
-                "--user",
-                f"{os.geteuid()}:{os.getegid()}",
-                *mounts,
-                "--entrypoint",
-                "python",
-                image,
-                *script,
-                stdin=stdin,
-            )
-            bad = label == "configuration" and re.search(
-                rb"failed config|invalid config|\berror\b|\bwarning\b|deprecat",
-                result.stdout + result.stderr,
-                re.IGNORECASE,
-            )
-            require(
-                result.returncode == 0 and not bad,
-                f"Isolated {label} validation failed",
-            )
-            print(f"Isolated {label} validation passed")
+            run_isolated_check(label, script, stdin, mounts, receipt["target"]["image"])
 
 
 def validation_record(revision, source, target, assets, dependencies):
@@ -547,7 +555,7 @@ def restore(args, live_target, target, expected):
         require(digest(current) == expected[name], "Concurrent live edit detected")
         if data != current:
 
-            def recheck():
+            def recheck(path=path, current=current):
                 check_target(args, live_target, stopped=True)
                 require(path.read_bytes() == current, "Concurrent live edit detected")
 
@@ -774,17 +782,19 @@ def run(args):
                 not extra and all(value is not None for value in source.values()),
                 "Unexpected or missing bundle files",
             )
-            target, _ = inspect_target(args)
+            target = inspect_target(args)[0]
             live_root = Path(target["path"])
             assets = validation_assets(args, revision)
             dependencies = dependency_paths(args, live_root)
-            hashes = dependency_hashes(dependencies)
-            expected = validation_record(revision, source, target, assets, hashes)
+            expected = validation_record(
+                revision, source, target, assets, dependency_hashes(dependencies)
+            )
             if args.operation == "validate":
-                isolated(args, source, assets, dependencies, hashes, target["image"])
+                isolated(args, source, assets, dependencies, expected)
                 check_target(args, target)
                 require(
-                    dependency_hashes(dependency_paths(args, live_root)) == hashes,
+                    dependency_hashes(dependency_paths(args, live_root))
+                    == expected["dependencies"],
                     "Installed dependencies changed during validation",
                 )
                 write_json(receipt_path, expected)
