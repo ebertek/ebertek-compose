@@ -106,7 +106,7 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       # Pleiades host-side macvlan shim; reachable from Prometheus macvlan1.
-      - targets: ["10.4.21.1:8787"]
+      - targets: ["10.4.21.1:8789"]
 
   - job_name: "unpackerr"
     authorization:
