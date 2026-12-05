@@ -289,6 +289,38 @@ if (exitCode !== "0") {
 
 ##
 
+[[action]]
+name = "Back up Yggflare offsite"
+description = "Verify, encrypt, independently retrieve and restore the newest Yggflare archive."
+tags = ["system"]
+[action.config]
+schedule = "Every day at 06:00"
+failure_alert = true
+file_contents = """
+let exitCode: string | undefined;
+await komodo.execute_server_terminal(
+  {
+    server: "pleiades.ygg.nu",
+    terminal: "yggflare-offsite-backup",
+    command: "timeout 10m bash /home/docker/ygg-compose/Scripts/backup/yggflare-offsite.sh",
+    init: {
+      command: "bash",
+    },
+  },
+  {
+    onLine: (line) => console.log(line),
+    onFinish: (code) => {
+      exitCode = code;
+    },
+  },
+);
+if (exitCode !== "0") {
+  throw new Error("Yggflare offsite backup failed (exit code: " + (exitCode ?? "unknown") + ")");
+}
+"""
+
+##
+
 [[procedure]]
 name = "Global Auto Update"
 description = "Pulls and auto updates Stacks and Deployments using 'poll_for_updates' or 'auto_update'."
