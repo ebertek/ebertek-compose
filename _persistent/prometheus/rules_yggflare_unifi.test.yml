@@ -1,0 +1,128 @@
+---
+rule_files:
+  - rules_alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'up{job="yggflare",instance="active"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_scheduler_enabled{job="yggflare",instance="active"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_observation_fresh{job="yggflare",instance="active"}'
+        values: "1x33 0x16"
+      - series: 'yggflare_unifi_create_proposed_create_count{job="yggflare",instance="active"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_oldest_eligible_since_timestamp_seconds{job="yggflare",instance="active"}'
+        values: "60x50"
+      - series: 'up{job="yggflare",instance="disabled"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_scheduler_enabled{job="yggflare",instance="disabled"}'
+        values: "0x50"
+      - series: 'yggflare_unifi_create_observation_fresh{job="yggflare",instance="disabled"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_proposed_create_count{job="yggflare",instance="disabled"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_oldest_eligible_since_timestamp_seconds{job="yggflare",instance="disabled"}'
+        values: "60x50"
+      - series: 'up{job="yggflare",instance="already-resolves"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_scheduler_enabled{job="yggflare",instance="already-resolves"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_observation_fresh{job="yggflare",instance="already-resolves"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_proposed_create_count{job="yggflare",instance="already-resolves"}'
+        values: "0x50"
+      - series: 'yggflare_unifi_create_already_resolves_count{job="yggflare",instance="already-resolves"}'
+        values: "2x50"
+      - series: 'up{job="yggflare",instance="scrape-failed"}'
+        values: "0x50"
+      - series: 'yggflare_unifi_create_scheduler_enabled{job="yggflare",instance="scrape-failed"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_observation_fresh{job="yggflare",instance="scrape-failed"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_proposed_create_count{job="yggflare",instance="scrape-failed"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_oldest_eligible_since_timestamp_seconds{job="yggflare",instance="scrape-failed"}'
+        values: "60x50"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: YggflareUniFiEligibleCreateDelayed
+        exp_alerts: []
+      - eval_time: 16m30s
+        alertname: YggflareUniFiEligibleCreateDelayed
+        exp_alerts:
+          - exp_labels:
+              instance: active
+              job: yggflare
+              severity: warning
+            exp_annotations:
+              summary: "Yggflare has an eligible UniFi DNS create older than 15 minutes"
+              description: "Inspect private create-status, ownership and current gateway evidence. Do not retry an uncertain write."
+      - eval_time: 17m
+        alertname: YggflareUniFiEligibleCreateDelayed
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'up{job="yggflare",instance="stalled"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_scheduler_enabled{job="yggflare",instance="stalled"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_scheduler_delay_threshold_seconds{job="yggflare",instance="stalled"}'
+        values: "600x50"
+      - series: 'yggflare_job_unifi_apply_last_attempt_timestamp_seconds{job="yggflare",instance="stalled"}'
+        values: "0x42 1290+30x7"
+      - series: 'yggflare_job_unifi_apply_last_success_timestamp_seconds{job="yggflare",instance="stalled"}'
+        values: "0x42 1290+30x7"
+      - series: 'up{job="yggflare",instance="healthy"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_scheduler_enabled{job="yggflare",instance="healthy"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_scheduler_delay_threshold_seconds{job="yggflare",instance="healthy"}'
+        values: "600x50"
+      - series: 'yggflare_job_unifi_apply_last_attempt_timestamp_seconds{job="yggflare",instance="healthy"}'
+        values: "0+30x50"
+      - series: 'yggflare_job_unifi_apply_last_success_timestamp_seconds{job="yggflare",instance="healthy"}'
+        values: "0+30x50"
+      - series: 'up{job="yggflare",instance="disabled"}'
+        values: "1x50"
+      - series: 'yggflare_unifi_create_scheduler_enabled{job="yggflare",instance="disabled"}'
+        values: "0x50"
+      - series: 'up{job="yggflare",instance="old-image"}'
+        values: "1x50"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: YggflareUniFiSchedulerStalled
+        exp_alerts: []
+      - eval_time: 15m30s
+        alertname: YggflareUniFiSchedulerStalled
+        exp_alerts:
+          - exp_labels:
+              instance: stalled
+              job: yggflare
+              severity: warning
+            exp_annotations:
+              summary: "Yggflare UniFi DNS scheduler has stopped making timely attempts"
+              description: "Check scheduler job evidence, worker health and long-running jobs."
+      - eval_time: 20m
+        alertname: YggflareUniFiApplyNoSuccess
+        exp_alerts: []
+      - eval_time: 20m30s
+        alertname: YggflareUniFiApplyNoSuccess
+        exp_alerts:
+          - exp_labels:
+              instance: stalled
+              job: yggflare
+              severity: warning
+            exp_annotations:
+              summary: "Yggflare UniFi DNS reconciliation has not completed successfully"
+              description: "Inspect redacted failure stages and pending ownership evidence. Never clear a pending journal automatically."
+      - eval_time: 22m
+        alertname: YggflareUniFiSchedulerStalled
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: YggflareUniFiApplyNoSuccess
+        exp_alerts: []
