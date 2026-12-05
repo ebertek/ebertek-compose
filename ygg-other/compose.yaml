@@ -133,7 +133,7 @@ services:
         ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/ >/dev/null || exit 1"]
       timeout: 5s
     hostname: browser
-    image: "lscr.io/linuxserver/chromium:latest@sha256:74388bf9423f0eceee78d8b789159a9abf43493337eef4985c0d542bd36d2e8f"
+    image: "lscr.io/linuxserver/chromium:latest@sha256:669d4cd25ce58f2b06be2fb6db9b2443d338e34f753ef7280b520bd6139727be"
     environment:
       <<: *env
       PUID: "1028"
