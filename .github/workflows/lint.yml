@@ -73,6 +73,12 @@ jobs:
               docker compose -f "$file" config --quiet
             done
 
+      - name: Require immutable Yggflare main image reference
+        shell: bash
+        run: |
+          docker compose -f ygg-core/compose.yaml config --format json \
+            | jq -e '.services.yggflare.image | test("^ghcr[.]io/ebertek/yggflare:main@sha256:[0-9a-f]{64}$")' >/dev/null
+
   grafana-dashboard:
     name: Grafana dashboard provisioning
     runs-on: ubuntu-latest

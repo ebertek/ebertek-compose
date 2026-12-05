@@ -46,6 +46,14 @@
       "matchUpdateTypes": ["digest"],
       "schedule": ["* * * * 0"],
       "updateNotScheduled": false
+    },
+    {
+      "allowedVersions": "/^main$/",
+      "automerge": false,
+      "description": "Track Yggflare main with immutable digests and manual review",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/ebertek/yggflare"],
+      "pinDigests": true
     }
   ]
 }
