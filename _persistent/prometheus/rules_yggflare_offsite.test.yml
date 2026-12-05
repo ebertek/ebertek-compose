@@ -1,0 +1,80 @@
+---
+rule_files:
+  - rules_alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="yggflare",instance="fixture"}'
+        values: "1x44"
+      - series: 'yggflare_backup_offsite_configured{job="yggflare",instance="fixture"}'
+        values: "1x44"
+      - series: 'yggflare_backup_offsite_last_attempt_success{job="yggflare",instance="fixture"}'
+        values: "0x24 1x19"
+      - series: 'yggflare_backup_offsite_fresh{job="yggflare",instance="fixture"}'
+        values: "0x24 1x19"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: YggflareOffsiteBackupFailed
+      - eval_time: 10m
+        alertname: YggflareOffsiteBackupFailed
+        exp_alerts:
+          - exp_labels:
+              instance: fixture
+              job: yggflare
+              severity: warning
+            exp_annotations:
+              summary: "The latest Yggflare off-site backup attempt failed"
+              description: "Check the recorded failure stage in Backup evidence and the scheduled action."
+      - eval_time: 19m
+        alertname: YggflareOffsiteBackupStale
+      - eval_time: 20m
+        alertname: YggflareOffsiteBackupStale
+        exp_alerts:
+          - exp_labels:
+              instance: fixture
+              job: yggflare
+              severity: warning
+            exp_annotations:
+              summary: "Yggflare has no recent independently restored off-site recovery point"
+              description: "Check the last verified recovery point and the state of the dedicated backup job."
+      - eval_time: 26m
+        alertname: YggflareOffsiteBackupStale
+      - eval_time: 26m
+        alertname: YggflareOffsiteBackupFailed
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="yggflare",instance="disabled"}'
+        values: "1x40"
+      - series: 'up{job="yggflare",instance="unreachable"}'
+        values: "0x40"
+      - series: 'yggflare_backup_offsite_configured{job="yggflare",instance="unreachable"}'
+        values: "1x40"
+      - series: 'yggflare_backup_offsite_last_attempt_success{job="yggflare",instance="unreachable"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: YggflareOffsiteBackupFailed
+      - eval_time: 40m
+        alertname: YggflareOffsiteBackupStale
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="yggflare",instance="awaiting"}'
+        values: "1x25"
+      - series: 'yggflare_backup_offsite_configured{job="yggflare",instance="awaiting"}'
+        values: "1x25"
+    alert_rule_test:
+      - eval_time: 23m
+        alertname: YggflareOffsiteBackupStale
+        exp_alerts:
+          - exp_labels:
+              instance: awaiting
+              job: yggflare
+              severity: warning
+            exp_annotations:
+              summary: "Yggflare has no recent independently restored off-site recovery point"
+              description: "Check the last verified recovery point and the state of the dedicated backup job."
