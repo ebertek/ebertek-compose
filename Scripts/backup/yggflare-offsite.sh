@@ -107,11 +107,11 @@ import tempfile
 from pathlib import Path
 from backup import restore_test
 with tempfile.TemporaryDirectory(prefix="yggflare-offsite-") as directory:
-    scratch = Path(directory)
-    archive = scratch / "retrieved.tar.gz"
-    with archive.open("xb") as output:
-        shutil.copyfileobj(sys.stdin.buffer, output)
-    restore_test(archive, scratch)
+	scratch = Path(directory)
+	archive = scratch / "retrieved.tar.gz"
+	with archive.open("xb") as output:
+		shutil.copyfileobj(sys.stdin.buffer, output)
+	restore_test(archive, scratch)
 ' <"$scratch/retrieved.archive" >"$scratch/restore.log" 2>&1
 write_status verified succeeded
 
