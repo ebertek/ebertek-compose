@@ -25,7 +25,7 @@ x-tz: &tz "/usr/share/zoneinfo/Etc/UTC:/etc/localtime:ro"
 
 configs:
   yggflare_probes:
-    file: yggflare_probes.json
+    file: yggflare_probes_canary.json
 
 secrets:
   cloudflare_api_token:
@@ -508,6 +508,7 @@ services:
       YGGFLARE_NETWORK_DISCORD_WEBHOOK_FILE: "/run/secrets/network_discord_webhook"
       YGGFLARE_PROBES_CONFIG_FILE: "/yggflare-probes.json"
       YGGFLARE_PROBES_ENABLED: "true"
+      YGGFLARE_PROBES_INVENTORY_TARGETS: "true"
       YGGFLARE_TRAEFIK_API_URL: "http://10.4.21.44:8080"
       YGGFLARE_UNIFI_API_KEY_FILE: "/run/secrets/unifi_api_key"
       YGGFLARE_UNIFI_API_URL: "https://10.4.20.1"
