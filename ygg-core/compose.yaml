@@ -575,6 +575,12 @@ services:
       - "/volume2/docker/yggflare/config:/config:ro"
       - "/volume2/docker/yggflare/data:/data"
       - "/volume2/docker/yggflare/backup:/backup"
+      - bind:
+          create_host_path: false
+        read_only: true
+        source: /var/lib/yggflare-offsite
+        target: /offsite-backup-status
+        type: bind
       - "/home/docker/ygg-compose:/compose-source:ro"
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
       - "/run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro"

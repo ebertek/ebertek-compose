@@ -685,6 +685,32 @@ groups:
         annotations:
           summary: "Yggflare Cloudflare snapshot is stale or its latest refresh failed"
 
+      - alert: YggflareOffsiteBackupFailed
+        expr: |
+          yggflare_backup_offsite_last_attempt_success{job="yggflare"} == 0
+          and yggflare_backup_offsite_configured{job="yggflare"} == 1
+          and up{job="yggflare"} == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The latest Yggflare off-site backup attempt failed"
+          description: "Check the recorded failure stage in Backup evidence and the scheduled action."
+
+      - alert: YggflareOffsiteBackupStale
+        expr: |
+          (
+            yggflare_backup_offsite_configured{job="yggflare"} == 1
+            unless yggflare_backup_offsite_fresh{job="yggflare"} == 1
+          )
+          and up{job="yggflare"} == 1
+        for: 20m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Yggflare has no recent independently restored off-site recovery point"
+          description: "Check the last verified recovery point and the state of the dedicated backup job."
+
       - alert: YggflareDiscordEventsBacklogged
         expr: yggflare_network_pending_discord_events{job="yggflare"} > 0
         for: 30m
