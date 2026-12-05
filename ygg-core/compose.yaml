@@ -42,6 +42,8 @@ secrets:
     file: yggflare_kuma_api_key.txt
   yggflare_unifi_api_key:
     file: yggflare_unifi_api_key.txt
+  yggflare_web_password_hash:
+    file: /etc/yggflare/credentials/web_password_hash
   postgres-passwd:
     file: postgres-passwd.txt
   postgres-user:
@@ -503,7 +505,9 @@ services:
       YGGFLARE_MCP_PRINCIPALS_FILE: "${YGGFLARE_MCP_PRINCIPALS_FILE:-}"
       YGGFLARE_MCP_TOKEN_FILE: "/config/mcp-token.txt"
       YGGFLARE_MCP_TOOL_GROUPS: "all"
+      YGGFLARE_METRICS_BIND: "10.4.21.1"
       YGGFLARE_METRICS_ENABLED: "true"
+      YGGFLARE_METRICS_PORT: "8789"
       YGGFLARE_NETWORK_ALERT_CONFIRM_SCANS: "2"
       YGGFLARE_NETWORK_DISCORD_WEBHOOK_FILE: "/run/secrets/network_discord_webhook"
       YGGFLARE_PROBES_CONFIG_FILE: "/yggflare-probes.json"
@@ -526,7 +530,9 @@ services:
       YGGFLARE_WATCH_DEBOUNCE_SECONDS: "20"
       YGGFLARE_WATCH_DOCKER: "true"
       YGGFLARE_WATCH_POLL_SECONDS: "15"
-      YGGFLARE_WEB_BIND: "0.0.0.0"
+      YGGFLARE_WEB_AUTH_ENABLED: "true"
+      YGGFLARE_WEB_AUTH_ORIGINS: "https://yggflare.ebi.nu"
+      YGGFLARE_WEB_BIND: "10.4.21.1"
       YGGFLARE_WEB_ENABLED: "true"
       YGGFLARE_WEB_PORT: "8787"
     group_add:
@@ -558,6 +564,8 @@ services:
         target: kuma_api_key
       - source: yggflare_unifi_api_key
         target: unifi_api_key
+      - source: yggflare_web_password_hash
+        target: web_password_hash
     configs:
       - source: yggflare_probes
         target: /yggflare-probes.json
