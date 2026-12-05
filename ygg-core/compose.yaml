@@ -567,4 +567,9 @@ services:
       - "/home/docker/ygg-compose:/compose-source:ro"
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
       - "/run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro"
-      - "/run/lldpd.socket:/run/lldpd/lldpd.socket:ro"
+      - bind:
+          create_host_path: false
+        read_only: true
+        source: /run/lldpd
+        target: /run/lldpd
+        type: bind
