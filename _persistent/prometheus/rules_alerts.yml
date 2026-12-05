@@ -693,6 +693,55 @@ groups:
         annotations:
           summary: "Yggflare network Discord events have been queued for at least 30 minutes"
 
+      - alert: YggflareUniFiEligibleCreateDelayed
+        expr: |
+          (time() - yggflare_unifi_create_oldest_eligible_since_timestamp_seconds{job="yggflare"} > 900)
+          and yggflare_unifi_create_proposed_create_count{job="yggflare"} > 0
+          and yggflare_unifi_create_observation_fresh{job="yggflare"} == 1
+          and yggflare_unifi_create_scheduler_enabled{job="yggflare"} == 1
+          and up{job="yggflare"} == 1
+        labels:
+          severity: warning
+        annotations:
+          summary: "Yggflare has an eligible UniFi DNS create older than 15 minutes"
+          description: "Inspect private create-status, ownership and current gateway evidence. Do not retry an uncertain write."
+
+      - alert: YggflareUniFiSchedulerStalled
+        expr: |
+          (
+            (time() - yggflare_job_unifi_apply_last_attempt_timestamp_seconds{job="yggflare"}
+              > yggflare_unifi_create_scheduler_delay_threshold_seconds{job="yggflare"})
+            or
+            (yggflare_unifi_create_scheduler_enabled{job="yggflare"} == 1
+              unless yggflare_job_unifi_apply_last_attempt_timestamp_seconds{job="yggflare"})
+          )
+          and yggflare_unifi_create_scheduler_enabled{job="yggflare"} == 1
+          and up{job="yggflare"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Yggflare UniFi DNS scheduler has stopped making timely attempts"
+          description: "Check scheduler job evidence, worker health and long-running jobs."
+
+      - alert: YggflareUniFiApplyNoSuccess
+        expr: |
+          (
+            (time() - yggflare_job_unifi_apply_last_success_timestamp_seconds{job="yggflare"}
+              > yggflare_unifi_create_scheduler_delay_threshold_seconds{job="yggflare"})
+            or
+            (yggflare_unifi_create_scheduler_enabled{job="yggflare"} == 1
+              unless yggflare_job_unifi_apply_last_success_timestamp_seconds{job="yggflare"})
+          )
+          and yggflare_unifi_create_scheduler_enabled{job="yggflare"} == 1
+          and up{job="yggflare"} == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Yggflare UniFi DNS reconciliation has not completed successfully"
+          description: "Inspect redacted failure stages and pending ownership evidence. Never clear a pending journal automatically."
+
       # These rules are inactive until their optional authenticated jobs exist.
       - alert: YggKumaMonitorDown
         expr: monitor_status{job="kuma"} == 0
