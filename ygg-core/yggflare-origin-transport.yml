@@ -1,0 +1,9 @@
+http:
+  serversTransports:
+    yggflare-origin:
+      certificates:
+        - certFile: /etc/traefik/yggflare/client_cert.pem
+          keyFile: /etc/traefik/yggflare/client_key.pem
+      insecureSkipVerify: false
+      rootCAs:
+        - /etc/traefik/yggflare/origin_cert.pem
