@@ -549,7 +549,7 @@ services:
       cf.access: "true"
       cf.access.policies: '["2-Home","3-Whitelist","5-Keycloak","Block"]'
     # Keep the main tracking tag for Renovate and the digest for immutable pulls.
-    image: "ghcr.io/ebertek/yggflare:main@sha256:34bfd24cd53a2f5b82d5dcd02eab8a436d89e581a23bd35932cdb84423d73437"
+    image: "ghcr.io/ebertek/yggflare:main@sha256:868ca024c050702c3917d5931c9e275310841e4a988aa62ceb82963678cf17b6"
     network_mode: host
     pull_policy: always
     secrets:
