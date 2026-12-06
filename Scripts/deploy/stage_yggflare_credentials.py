@@ -111,12 +111,14 @@ def stage(checkout, base, *, scraper_uid=1028, scraper_gid=100):
     secure_directory(base, owner_uid, owner_gid, 0o755)
     core = base / "credentials"
     scrape = base / "prometheus"
-    lock_fd = os.open(
-        base / ".stage.lock",
-        os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CREAT | os.O_WRONLY,
-        0o600,
-    )
-    with os.fdopen(lock_fd, "wb") as lock:
+    with os.fdopen(
+        os.open(
+            base / ".stage.lock",
+            os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CREAT | os.O_WRONLY,
+            0o600,
+        ),
+        "wb",
+    ) as lock:
         if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
             raise ValueError("Invalid Yggflare credential staging lock")
         fcntl.flock(lock, fcntl.LOCK_EX)

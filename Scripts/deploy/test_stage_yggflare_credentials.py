@@ -1,6 +1,7 @@
 """Regression tests for the pre-deploy credential staging hook."""
 
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -14,9 +15,8 @@ class StageCredentialsTests(unittest.TestCase):
     """Use only a synthetic Git repository and scratch runtime directories."""
 
     def setUp(self):
-        scratch = tempfile.TemporaryDirectory()
-        self.addCleanup(scratch.cleanup)
-        root = Path(scratch.name)
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
         self.checkout = root / "repo"
         self.runtime = root / "runtime"
         self.checkout.mkdir()
@@ -35,11 +35,13 @@ class StageCredentialsTests(unittest.TestCase):
         self.git("commit", "--quiet", "-m", "fixture")
 
     def git(self, *args):
+        """Run Git inside the temporary repository."""
         return subprocess.check_output(
             ["git", "-C", self.checkout, *args], stderr=subprocess.DEVNULL
         )
 
     def stage(self):
+        """Run staging with the test process's user identity."""
         return stage(
             self.checkout,
             self.runtime,
@@ -48,6 +50,7 @@ class StageCredentialsTests(unittest.TestCase):
         )
 
     def test_installs_exact_files_and_is_idempotent(self):
+        """Install the intended mode and contents and verify the repeat is a no-op."""
         self.assertEqual(self.stage(), 10)
         self.assertEqual(self.stage(), 0)
         for directory, expected, mode in (
@@ -61,6 +64,7 @@ class StageCredentialsTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), self.fake_material[path.name])
 
     def test_missing_tracked_file_refuses_before_creating_runtime(self):
+        """Reject an incomplete approved revision before touching runtime files."""
         source = CORE_SOURCES["web_proxy_client_cert"]
         self.git("rm", "--quiet", f"ygg-core/yggflare_{source}")
         self.git("commit", "--quiet", "-m", "remove fixture input")
@@ -69,6 +73,7 @@ class StageCredentialsTests(unittest.TestCase):
         self.assertFalse(self.runtime.exists())
 
     def test_refuses_different_credential_before_populating_missing_files(self):
+        """Reject an existing credential mismatch before installing missing files."""
         self.stage()
         (self.runtime / "credentials/web_proxy_client_key").write_bytes(
             b"other material"
@@ -80,6 +85,7 @@ class StageCredentialsTests(unittest.TestCase):
         self.assertFalse(absent.exists())
 
     def test_rejects_even_a_symlink_to_the_expected_bytes(self):
+        """Reject a destination symlink even when the target contents agree."""
         self.stage()
         path = self.runtime / "credentials/metrics_tls_cert"
         path.unlink()
