@@ -40,6 +40,12 @@ secrets:
     file: yggflare_komodo_api_secret.txt
   yggflare_kuma_api_key:
     file: yggflare_kuma_api_key.txt
+  yggflare_metrics_bearer_token:
+    file: /etc/yggflare/credentials/metrics_bearer_token
+  yggflare_metrics_tls_cert:
+    file: /etc/yggflare/credentials/metrics_tls_cert
+  yggflare_metrics_tls_key:
+    file: /etc/yggflare/credentials/metrics_tls_key
   yggflare_unifi_api_key:
     file: yggflare_unifi_api_key.txt
   yggflare_web_password_hash:
@@ -505,6 +511,7 @@ services:
       YGGFLARE_MCP_PRINCIPALS_FILE: "${YGGFLARE_MCP_PRINCIPALS_FILE:-}"
       YGGFLARE_MCP_TOKEN_FILE: "/config/mcp-token.txt"
       YGGFLARE_MCP_TOOL_GROUPS: "all"
+      YGGFLARE_METRICS_AUTH_ENABLED: "true"
       YGGFLARE_METRICS_BIND: "10.4.21.1"
       YGGFLARE_METRICS_ENABLED: "true"
       YGGFLARE_METRICS_PORT: "8789"
@@ -563,6 +570,12 @@ services:
         target: komodo_api_secret
       - source: yggflare_kuma_api_key
         target: kuma_api_key
+      - source: yggflare_metrics_bearer_token
+        target: metrics_bearer_token
+      - source: yggflare_metrics_tls_cert
+        target: metrics_tls_cert
+      - source: yggflare_metrics_tls_key
+        target: metrics_tls_key
       - source: yggflare_unifi_api_key
         target: unifi_api_key
       - source: yggflare_web_password_hash

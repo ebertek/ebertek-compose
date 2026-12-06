@@ -38,6 +38,10 @@ secrets:
     file: hass-bearer-token.txt
   unpackerr-metrics-key:
     file: ../ygg-arr/unpackerr-metrics-key.txt
+  yggflare-metrics-ca:
+    file: /etc/yggflare/prometheus/metrics_tls_cert
+  yggflare-metrics-token:
+    file: /etc/yggflare/prometheus/metrics_bearer_token
 
 services:
   alertmanager:
@@ -408,6 +412,8 @@ services:
     secrets:
       - hass-bearer-token
       - unpackerr-metrics-key
+      - yggflare-metrics-ca
+      - yggflare-metrics-token
     user: 1028:100
     volumes:
       - *tz
