@@ -85,6 +85,7 @@ name = "ygg-core"
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-core"
+pre_deploy = { path = "..", command = "timeout 30s python3 Scripts/deploy/stage_yggflare_credentials.py" }
 environment = """
 YGGFLARE_MCP_PRINCIPALS_FILE = /config/mcp-principals.json
 """
@@ -163,6 +164,7 @@ name = "ygg-mon"
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-mon"
+pre_deploy = { path = "..", command = "timeout 30s python3 Scripts/deploy/stage_yggflare_credentials.py" }
 config_files = [
   { path = "../_persistent/alertmanager/alertmanager.yml", services = ["alertmanager"], requires = "Restart" },
   { path = "../_persistent/loki/config.alloy", services = ["alloy"], requires = "Restart" },

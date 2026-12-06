@@ -73,6 +73,9 @@ jobs:
               docker compose -f "$file" config --quiet
             done
 
+      - name: Test Yggflare credential staging
+        run: python3 -m unittest discover -s Scripts/deploy
+
       - name: Require immutable Yggflare main image reference
         shell: bash
         run: |
