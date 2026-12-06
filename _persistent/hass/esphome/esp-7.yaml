@@ -162,7 +162,7 @@ remote_transmitter:
     # M5Stack RF433T on Port.B.
     # Black=GND, Red=5V, Yellow=RF_TX/GPIO7, White=NC/GPIO8.
     carrier_duty_percent: 100%
-    # The SYN115 ASK input is active high. Keep the existing low idle level explicit.
+    # Explicit low idle for the active-high SYN115 ASK input.
     eot_level: false
     non_blocking: true
     on_complete:
@@ -225,7 +225,7 @@ script:
           id: nexa_send
           requested_on: true
   - id: nexa_send
-    # One active command and seven waiting. ESPHome logs explicit rejection on overflow.
+    # One active command and seven waiting. ESPHome logs overflow.
     max_runs: 8
     mode: queued
     parameters:
@@ -233,8 +233,8 @@ script:
       requested_on: bool
     then:
       - lambda: |-
-          ESP_LOGD("mys_ljus_rf", "Nexa accepted for processing: channel=%d state=%s",
-                   channel, requested_on ? "ON" : "OFF");
+          ESP_LOGD("mys_ljus_rf", "Nexa processing channel=%d state=%s",
+            channel, requested_on ? "ON" : "OFF");
           if (channel == 0) {
             id(nexa_nere_last_request) = requested_on;
             id(nexa_nere).publish_state(requested_on);

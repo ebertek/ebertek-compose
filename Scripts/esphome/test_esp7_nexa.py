@@ -9,15 +9,6 @@ from pathlib import Path
 
 import yaml
 
-
-class SourceLoader(yaml.SafeLoader):
-    """Keep the raw action values without resolving fixture or production secrets."""
-
-
-SourceLoader.add_constructor("!lambda", yaml.SafeLoader.construct_scalar)
-SourceLoader.add_constructor("!secret", yaml.SafeLoader.construct_scalar)
-
-
 BUTTONS = {
     "Nexa Nere OFF": "test_nere_off",
     "Nexa Nere ON": "test_nere_on",
@@ -28,7 +19,17 @@ BUTTONS = {
 
 def make_host_config(source_path):
     """Keep the real scripts, switches, preferences, and transmitter callbacks."""
-    source = yaml.load(source_path.read_text(encoding="utf-8"), Loader=SourceLoader)
+    # Treat explicit tags as plain scalars and never resolve production secrets.
+    loader = yaml.SafeLoader(source_path.read_text(encoding="utf-8"))
+    loader.yaml_constructors = {
+        **loader.yaml_constructors,
+        "!lambda": yaml.SafeLoader.construct_scalar,
+        "!secret": yaml.SafeLoader.construct_scalar,
+    }
+    try:
+        source = loader.get_single_data()
+    finally:
+        loader.dispose()
     boot = source["esphome"]["on_boot"]
     rf = next(item for item in source["remote_transmitter"] if item["id"] == "rf_tx")
     assert rf["eot_level"] is False and rf["non_blocking"] and rf["pin"] == "GPIO7"
