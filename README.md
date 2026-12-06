@@ -161,6 +161,22 @@ Main areas:
 - **[visit](https://github.com/ebertek/may-i-come)**: Home Assistant-backed visitor status service.
 - **[vw](https://github.com/dani-garcia/vaultwarden)**: Password management service.
 
+## Yggflare listener credentials
+
+The Komodo pre-deploy hooks for `ygg-core` and `ygg-mon` stage the reviewed
+Yggflare Web, proxy and Prometheus credentials from the merged private checkout.
+The host copies are required by the Compose binds. The hook installs missing
+copies with per-service ownership and permissions and stops if existing material
+differs from the approved revision. Coordinate credential rotation separately.
+
+For a targeted deployment recovery from the reviewed checkout, run the staging
+script as root before the Compose retry. Keep both server and client copies
+matched and verify the HTTPS scraper and proxy after recreation.
+
+```sh
+sudo python3 /home/docker/ygg-compose/Scripts/deploy/stage_yggflare_credentials.py
+```
+
 ## Scripts
 
 ### [Scripts/](Scripts/)
