@@ -5,6 +5,16 @@ esphome:
   friendly_name: esp-laundry-1
   min_version: 2026.8.0
   name: esp-7
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          if (id(nexa_nere_last_request) >= 0) {
+            id(nexa_nere).publish_state(id(nexa_nere_last_request) == 1);
+          }
+          if (id(nexa_uppe_last_request) >= 0) {
+            id(nexa_uppe).publish_state(id(nexa_uppe_last_request) == 1);
+          }
 
 esp32:
   board: m5stack-atoms3
@@ -97,6 +107,21 @@ esp32_ble_tracker:
   scan_parameters:
     active: true
 
+globals:
+  # -1 means no recorded request. These are separate from physical socket state.
+  - id: nexa_nere_last_request
+    initial_value: "-1"
+    restore_value: true
+    type: int8_t
+  - id: nexa_uppe_last_request
+    initial_value: "-1"
+    restore_value: true
+    type: int8_t
+  - id: rf_tx_in_progress
+    initial_value: "false"
+    restore_value: false
+    type: bool
+
 infrared:
   - platform: ir_rf_proxy
     id: ir_proxy_tx
@@ -120,6 +145,11 @@ radio_frequency:
     frequency: 433.92MHz
     id: rf_proxy_tx
     name: RF Proxy Transmitter
+    on_control:
+      - logger.log:
+          format: "RF proxy control request received"
+          level: DEBUG
+          tag: mys_ljus_rf
     remote_transmitter_id: rf_tx
 
 remote_transmitter:
@@ -132,80 +162,104 @@ remote_transmitter:
     # M5Stack RF433T on Port.B.
     # Black=GND, Red=5V, Yellow=RF_TX/GPIO7, White=NC/GPIO8.
     carrier_duty_percent: 100%
+    # The SYN115 ASK input is active high. Keep the existing low idle level explicit.
+    eot_level: false
     non_blocking: true
-    pin: GPIO7
     on_complete:
-      then:
-        - logger.log:
-            level: DEBUG
-            tag: mys_ljus_rf
-            format: "433 MHz transmitter completion callback"
+      - globals.set:
+          id: rf_tx_in_progress
+          value: "false"
+      - logger.log:
+          format: "433 MHz driver completion callback (including failures)"
+          level: DEBUG
+          tag: mys_ljus_rf
+    on_transmit:
+      - globals.set:
+          id: rf_tx_in_progress
+          value: "true"
+      - logger.log:
+          format: "433 MHz driver starting transmit attempt"
+          level: DEBUG
+          tag: mys_ljus_rf
+    pin: GPIO7
 
 script:
   - id: nexa_nere_off
     then:
       - logger.log:
+          format: "Downstairs OFF request reached the ESP"
           level: DEBUG
           tag: mys_ljus_rf
-          format: "Downstairs OFF request reached the ESP"
-      - remote_transmitter.transmit_nexa:
+      - script.execute:
           channel: 0
-          device: 0xA2366
-          group: 0
-          level: 0
-          repeat:
-            times: 10
-            wait_time: 10ms
-          state: 0
-          transmitter_id: rf_tx
+          id: nexa_send
+          requested_on: false
   - id: nexa_nere_on
     then:
       - logger.log:
+          format: "Downstairs ON request reached the ESP"
           level: DEBUG
           tag: mys_ljus_rf
-          format: "Downstairs ON request reached the ESP"
-      - remote_transmitter.transmit_nexa:
+      - script.execute:
           channel: 0
-          device: 0xA2366
-          group: 0
-          level: 0
-          repeat:
-            times: 10
-            wait_time: 10ms
-          state: 1
-          transmitter_id: rf_tx
+          id: nexa_send
+          requested_on: true
   - id: nexa_uppe_off
     then:
       - logger.log:
+          format: "Upstairs OFF request reached the ESP"
           level: DEBUG
           tag: mys_ljus_rf
-          format: "Upstairs OFF request reached the ESP"
-      - remote_transmitter.transmit_nexa:
+      - script.execute:
           channel: 1
-          device: 0xA2366
-          group: 0
-          level: 0
-          repeat:
-            times: 10
-            wait_time: 10ms
-          state: 0
-          transmitter_id: rf_tx
+          id: nexa_send
+          requested_on: false
   - id: nexa_uppe_on
     then:
       - logger.log:
+          format: "Upstairs ON request reached the ESP"
           level: DEBUG
           tag: mys_ljus_rf
-          format: "Upstairs ON request reached the ESP"
-      - remote_transmitter.transmit_nexa:
+      - script.execute:
           channel: 1
+          id: nexa_send
+          requested_on: true
+  - id: nexa_send
+    # One active command and seven waiting. ESPHome logs explicit rejection on overflow.
+    max_runs: 8
+    mode: queued
+    parameters:
+      channel: int
+      requested_on: bool
+    then:
+      - lambda: |-
+          ESP_LOGD("mys_ljus_rf", "Nexa accepted for processing: channel=%d state=%s",
+                   channel, requested_on ? "ON" : "OFF");
+          if (channel == 0) {
+            id(nexa_nere_last_request) = requested_on;
+            id(nexa_nere).publish_state(requested_on);
+          } else {
+            id(nexa_uppe_last_request) = requested_on;
+            id(nexa_uppe).publish_state(requested_on);
+          }
+      # Both Nexa and the RF proxy use the same RMT start/completion callbacks.
+      - wait_until:
+          condition:
+            lambda: return !id(rf_tx_in_progress);
+      - remote_transmitter.transmit_nexa:
+          channel: !lambda return channel;
           device: 0xA2366
           group: 0
           level: 0
           repeat:
             times: 10
             wait_time: 10ms
-          state: 1
+          state: !lambda |-
+            return requested_on ? 1 : 0;
           transmitter_id: rf_tx
+      - wait_until:
+          condition:
+            lambda: return !id(rf_tx_in_progress);
 
 sensor:
   - platform: internal_temperature
@@ -234,19 +288,19 @@ sensor:
 
 switch:
   - platform: template
+    assumed_state: true
     id: nexa_nere
     name: "Nexa Nere"
-    optimistic: true
-    restore_mode: RESTORE_DEFAULT_OFF
+    restore_mode: DISABLED
     turn_off_action:
       - script.execute: nexa_nere_off
     turn_on_action:
       - script.execute: nexa_nere_on
   - platform: template
+    assumed_state: true
     id: nexa_uppe
     name: "Nexa Uppe"
-    optimistic: true
-    restore_mode: RESTORE_DEFAULT_OFF
+    restore_mode: DISABLED
     turn_off_action:
       - script.execute: nexa_uppe_off
     turn_on_action:
