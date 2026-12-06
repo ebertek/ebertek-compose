@@ -68,7 +68,7 @@ services:
       AUTOHEAL_ONLY_MONITOR_RUNNING: "true"
       AUTOHEAL_START_PERIOD: "300"
       CURL_TIMEOUT: "30"
-    image: "docker.io/willfarrell/autoheal:latest@sha256:b10a68c6fa2454b111635ba5593194bd3560638ea128cc37ff0de050e7b42f80"
+    image: "docker.io/willfarrell/autoheal:latest@sha256:8638a27980ed4d0f158c37f1f35e883e5b6013f293127263f741b088ff8311b3"
     network_mode: none
     restart: always
     volumes:
