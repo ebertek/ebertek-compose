@@ -40,8 +40,20 @@ secrets:
     file: yggflare_komodo_api_secret.txt
   yggflare_kuma_api_key:
     file: yggflare_kuma_api_key.txt
+  yggflare_metrics_bearer_token:
+    file: /etc/yggflare/credentials/metrics_bearer_token
+  yggflare_metrics_tls_cert:
+    file: /etc/yggflare/credentials/metrics_tls_cert
+  yggflare_metrics_tls_key:
+    file: /etc/yggflare/credentials/metrics_tls_key
   yggflare_unifi_api_key:
     file: yggflare_unifi_api_key.txt
+  yggflare_web_origin_client_ca:
+    file: /etc/yggflare/credentials/web_proxy_client_cert
+  yggflare_web_origin_tls_cert:
+    file: /etc/yggflare/credentials/web_origin_tls_cert
+  yggflare_web_origin_tls_key:
+    file: /etc/yggflare/credentials/web_origin_tls_key
   yggflare_web_password_hash:
     file: /etc/yggflare/credentials/web_password_hash
   postgres-passwd:
@@ -397,7 +409,7 @@ services:
       TRAEFIK_PROVIDERS_DOCKER_NETWORK: "macvlan1"
       TRAEFIK_PROVIDERS_DOCKER_DEFAULTRULE: "Host(`{{ trimPrefix `/` .Name }}.ebi.nu`)"
 
-      TRAEFIK_PROVIDERS_FILE_FILENAME: "/etc/traefik/dynamic.yml"
+      TRAEFIK_PROVIDERS_FILE_DIRECTORY: "/etc/traefik/dynamic"
       TRAEFIK_PROVIDERS_FILE_WATCH: "true"
 
       TRAEFIK_ENTRYPOINTS_WEB_ADDRESS: ":80"
@@ -429,7 +441,26 @@ services:
         ipv6_address: fd0e:be00:da00:20:421::44
     volumes:
       - *tz
-      - "/volume2/docker/traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro"
+      - "/volume2/docker/traefik/dynamic.yml:/etc/traefik/dynamic/certificates.yml:ro"
+      - "./yggflare-origin-transport.yml:/etc/traefik/dynamic/yggflare-origin-transport.yml:ro"
+      - bind:
+          create_host_path: false
+        read_only: true
+        source: /etc/yggflare/credentials/web_origin_tls_cert
+        target: /etc/traefik/yggflare/origin_cert.pem
+        type: bind
+      - bind:
+          create_host_path: false
+        read_only: true
+        source: /etc/yggflare/credentials/web_proxy_client_cert
+        target: /etc/traefik/yggflare/client_cert.pem
+        type: bind
+      - bind:
+          create_host_path: false
+        read_only: true
+        source: /etc/yggflare/credentials/web_proxy_client_key
+        target: /etc/traefik/yggflare/client_key.pem
+        type: bind
       - "/volume2/docker/acmesh:/certs:ro"
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
 
@@ -505,6 +536,7 @@ services:
       YGGFLARE_MCP_PRINCIPALS_FILE: "${YGGFLARE_MCP_PRINCIPALS_FILE:-}"
       YGGFLARE_MCP_TOKEN_FILE: "/config/mcp-token.txt"
       YGGFLARE_MCP_TOOL_GROUPS: "all"
+      YGGFLARE_METRICS_AUTH_ENABLED: "true"
       YGGFLARE_METRICS_BIND: "10.4.21.1"
       YGGFLARE_METRICS_ENABLED: "true"
       YGGFLARE_METRICS_PORT: "8789"
@@ -535,6 +567,7 @@ services:
       YGGFLARE_WEB_AUTH_ORIGINS: "https://yggflare.ebi.nu"
       YGGFLARE_WEB_BIND: "10.4.21.1"
       YGGFLARE_WEB_ENABLED: "true"
+      YGGFLARE_WEB_ORIGIN_MTLS_ENABLED: "true"
       YGGFLARE_WEB_PORT: "8787"
     group_add:
       - "112" # Pleiades _lldpd socket group
@@ -545,7 +578,8 @@ services:
       traefik.http.routers.yggflare.rule: "Host(`yggflare.ebi.nu`)"
       traefik.http.routers.yggflare.service: "yggflare"
       traefik.http.routers.yggflare.tls: "true"
-      traefik.http.services.yggflare.loadbalancer.server.url: "http://10.4.21.1:8787"
+      traefik.http.services.yggflare.loadbalancer.server.url: "https://10.4.21.1:8787"
+      traefik.http.services.yggflare.loadbalancer.serverstransport: "yggflare-origin@file"
       cf.access: "true"
       cf.access.policies: '["2-Home","3-Whitelist","5-Keycloak","Block"]'
     # Keep the main tracking tag for Renovate and the digest for immutable pulls.
@@ -563,8 +597,20 @@ services:
         target: komodo_api_secret
       - source: yggflare_kuma_api_key
         target: kuma_api_key
+      - source: yggflare_metrics_bearer_token
+        target: metrics_bearer_token
+      - source: yggflare_metrics_tls_cert
+        target: metrics_tls_cert
+      - source: yggflare_metrics_tls_key
+        target: metrics_tls_key
       - source: yggflare_unifi_api_key
         target: unifi_api_key
+      - source: yggflare_web_origin_client_ca
+        target: web_origin_client_ca
+      - source: yggflare_web_origin_tls_cert
+        target: web_origin_tls_cert
+      - source: yggflare_web_origin_tls_key
+        target: web_origin_tls_key
       - source: yggflare_web_password_hash
         target: web_password_hash
     configs:

@@ -102,11 +102,16 @@ scrape_configs:
       - targets: ["traefik.ygg.nu:8080"]
 
   - job_name: "yggflare"
+    authorization:
+      credentials_file: /run/secrets/yggflare-metrics-token
     scrape_interval: 30s
     metrics_path: /metrics
+    scheme: https
     static_configs:
       # Pleiades host-side macvlan shim; reachable from Prometheus macvlan1.
       - targets: ["10.4.21.1:8789"]
+    tls_config:
+      ca_file: /run/secrets/yggflare-metrics-ca
 
   - job_name: "unpackerr"
     authorization:
