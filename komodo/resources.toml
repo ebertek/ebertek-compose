@@ -85,6 +85,9 @@ name = "ygg-core"
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-core"
+environment = """
+YGGFLARE_MCP_PRINCIPALS_FILE = /config/mcp-principals.json
+"""
 
 ##
 
