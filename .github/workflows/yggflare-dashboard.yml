@@ -21,6 +21,9 @@ jobs:
     steps:
       - name: Checkout deployment source
         uses: actions/checkout@v7
+        with:
+          # Re-runs keep the original event SHA. Base the proposal on current main.
+          ref: main
       - name: Propose the reviewed deployment update
         env:
           GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
