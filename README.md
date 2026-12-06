@@ -169,13 +169,8 @@ The host copies are required by the Compose binds. The hook installs missing
 copies with per-service ownership and permissions and stops if existing material
 differs from the approved revision. Coordinate credential rotation separately.
 
-For a targeted deployment recovery from the reviewed checkout, run the staging
-script as root before the Compose retry. Keep both server and client copies
-matched and verify the HTTPS scraper and proxy after recreation.
-
-```sh
-sudo python3 /home/docker/ygg-compose/Scripts/deploy/stage_yggflare_credentials.py
-```
+After merging the hook, apply the Komodo Resource Sync before relying on
+it for deployment. Verify the HTTPS scraper and proxy after recreation.
 
 ## Scripts
 
