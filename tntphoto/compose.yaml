@@ -143,6 +143,11 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: tmpfs
+        target: /run/nginx-private
+        tmpfs:
+          mode: 0700
+          size: 16777216
 
   healthchecks-watchdog:
     <<: *common

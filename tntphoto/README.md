@@ -26,14 +26,12 @@ mountinfo, file checksums and inodes showed that Nginx read the legacy copy.
   that revision. The saved Komodo inventory at 14:41 UTC reports b510c42 as
   the deployed and latest revision for tntphoto on hc.ebi.nu.
 - The [GitOps procedure](../komodo/resources.toml) includes tntphoto in
-  its changed-stack deploy stage. A push-triggered execution of that
-  procedure is consistent with the timing and digest change. The Komodo
-  execution record and the host's Docker events are required to establish
-  the caller, exact Compose command, and reason MariaDB was also recreated.
-  Inspect the procedure and tntphoto update history around 13:44–13:47 UTC.
-  Correlate any webhook delivery and the deploy stage's arguments with
-  container create events, existing image IDs and Compose config hashes.
-  The source diff contains no MariaDB change for that deploy revision.
+  its changed-stack deploy stage. The revision contains no MariaDB change.
+  The Komodo execution record and the host's Docker events are still needed
+  to identify the caller, exact Compose command and reason MariaDB was also
+  recreated. Review the procedure and tntphoto update history around
+  13:44–13:47 UTC. Correlate the deploy command with the container create
+  events, image IDs and Compose config hashes.
 
 The stack definition selects the Compose run directory. Review the active
 Komodo configuration for any additional tracked files and wrapper arguments.
@@ -65,14 +63,25 @@ for later config-only changes.
   30-second interval, three retries and a 60-second startup grace period.
   MariaDB keeps its connection and InnoDB initialization check.
 - Access logs use the configured server name, HTTP status, byte count and
-  upstream address, status and timing. HTTP request error output is
-  suppressed because native Nginx diagnostics can include raw request
-  data. Process-level diagnostics remain on stderr. Watchdog and probe
-  requests stay out of the access log. Treat upstream addresses as internal
+  upstream address, status and timing. Raw HTTP warnings and errors,
+  including upstream connection and FastCGI diagnostics, go to the
+  root-only `/run/nginx-private/http-error.log` file inside the container.
+  The Docker stdout and stderr stream collected by Alloy carries structured
+  access outcomes and process-level messages. It excludes the private
+  request error file. Watchdog access and error logging stay disabled.
+  The private file uses a 16 MiB tmpfs and is cleared by container restart.
+  Read it locally while investigating an incident and redact request data
+  from any excerpt shared with others. Treat upstream addresses as internal
   operational data.
 - Renovate continues opening WordPress image updates with immutable pins.
   These PRs require review because merging source changes can dispatch
   GitOps and lead to a deployment.
+
+The merged repository's sync script was exercised in a disposable checkout
+using synthetic environment overrides. It copied both configuration
+directories and the compatibility pool file byte-for-byte, and removed the
+old watchdog source. The private overlay directory listing only contained
+environment files for tntphoto.
 
 ## Approved rollout and verification
 
@@ -82,7 +91,10 @@ for later config-only changes.
   uses synthetic data, temporary certificates, loopback-published test
   ports and a separate Compose project. It checks every configured vhost,
   ACME serving, YOURLS loader routing, watchdog restrictions, the read-only
-  mount topology, and recovery after a real PHP-FPM replacement.
+  mount topology, and recovery after a real PHP-FPM replacement. CI then
+  builds the pinned WordPress PR source locally, adopts it without the pool
+  bind, and rolls back to the original digest with the bind restored. It
+  checks WordPress and Nginx health across both changes.
 - Obtain approval for the Compose merge and deployment together if the
   active GitOps procedure runs on push. If deploying selectively, first
   verify that the merged GitOps revision contains the new upstream, both
@@ -108,8 +120,11 @@ for later config-only changes.
   command output. The lindi-david.se aliases appear in the Compose
   network declaration without a corresponding Nginx virtual host in this
   stack. Verify their intended routing separately.
-- After explicit approval, merge the WordPress PR and verify the published
-  image by immutable digest before approving the downstream image update.
+- After the transitional deployment passes live checks, approve the
+  WordPress image PR separately. Verify its published digest against the
+  approved source and test the exact digest in isolation. Approve a
+  downstream Compose change that adopts the digest and removes the
+  compatibility pool bind, file and temporary CI candidate build steps.
   Compare MariaDB and Nginx container IDs before and after the
   WordPress-only update, and verify both health probes and live site checks.
 
