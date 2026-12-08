@@ -214,7 +214,7 @@ services:
         ]
       timeout: 5s
     hostname: grafana
-    image: "docker.io/grafana/grafana:13.3.2"
+    image: "docker.io/grafana/grafana:13.4.0"
     labels:
       autoheal: "true"
       traefik.enable: "true"
