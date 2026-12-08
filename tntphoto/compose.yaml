@@ -196,7 +196,7 @@ services:
       PGID: "82"
       WORDPRESS_DB_HOST: "mariadb:3306"
     hostname: wordpress
-    image: "ghcr.io/ebertek/ebertek-wordpress:7.1.5-php8.5-fpm-alpine@sha256:8a088f36184e6bff9138c60e98a1f11ba30d4c25c30b0716cb5ced0040376fbe"
+    image: "ghcr.io/ebertek/ebertek-wordpress:7.1.5-php8.5-fpm-alpine@sha256:e9cd972e3521a460c470acd0d0d35023aac7eb8abd76be958dbfc8be1bf110be"
     networks:
       - wp_net
     volumes:
