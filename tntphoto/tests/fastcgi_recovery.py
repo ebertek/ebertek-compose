@@ -184,7 +184,9 @@ def request(port, host, path="/", *, tls=False, extra=()):
 def verify_mounts(compose, nginx_id, root):
     """Check the complete include set and visibility after a Git-style replace."""
     dump = run(*compose, "exec", "-T", "nginx", "nginx", "-T")
-    loaded = set(re.findall(r"^# configuration file /etc/nginx/(.+):$", dump, re.M))
+    loaded = set(
+        re.findall(r"^# configuration file /etc/nginx/(.+):$", dump, re.MULTILINE)
+    )
     check(
         loaded,
         {
