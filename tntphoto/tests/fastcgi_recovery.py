@@ -357,11 +357,22 @@ def exercise(root):
 
         check(address(old_wordpress_id), OLD_IP)
         run(*compose, "stop", "-t", "5", "wordpress")
+        run(*compose, "rm", "-f", "-v", "wordpress")
+        # Give the old address to a live container that cannot serve FastCGI.
+        model["services"]["address-reuse"] = {
+            "image": model["services"]["wordpress"]["image"],
+            "entrypoint": ["sleep", "180"],
+            "healthcheck": {"disable": True},
+            "networks": {"wp_net": {"ipv4_address": OLD_IP}},
+        }
+        save()
+        run(*compose, "up", "-d", "--no-deps", "address-reuse")
+        check(address(run(*compose, "ps", "-q", "address-reuse")), OLD_IP)
         wait_for(lambda: public_php()[0], 502, "PHP request fails with backend stopped")
         wait_for(health, "unhealthy", "Nginx detects the FastCGI failure")
         model["services"]["wordpress"]["networks"]["wp_net"]["ipv4_address"] = NEW_IP
         save()
-        run(*compose, "up", "-d", "--no-deps", "--force-recreate", "wordpress")
+        run(*compose, "up", "-d", "--no-deps", "wordpress")
         new_wordpress_id = run(*compose, "ps", "-q", "wordpress")
         check(address(new_wordpress_id), NEW_IP)
         check(new_wordpress_id != old_wordpress_id, True)
@@ -392,7 +403,7 @@ def exercise(root):
             True,
         )
     finally:
-        run(*compose, "down", "-v", "--remove-orphans", check=False)
+        run(*compose, "down", "-t", "5", "-v", "--remove-orphans", check=False)
 
 
 if __name__ == "__main__":
