@@ -32,7 +32,7 @@ def run(*args, check=True, stderr=None):
     ).stdout.strip()
 
 
-def check(actual, expected):
+def expect(actual, expected):
     """Fail with the actual and expected test results."""
     if actual != expected:
         raise AssertionError(f"Expected {expected!r}, got {actual!r}")
@@ -187,7 +187,7 @@ def verify_mounts(compose, nginx_id, root):
     loaded = set(
         re.findall(r"^# configuration file /etc/nginx/(.+):$", dump, re.MULTILINE)
     )
-    check(
+    expect(
         loaded,
         {
             "nginx.conf",
@@ -202,7 +202,7 @@ def verify_mounts(compose, nginx_id, root):
     )
     mounts = json.loads(run("docker", "inspect", "-f", "{{json .Mounts}}", nginx_id))
     destinations = {entry["Destination"]: entry["RW"] for entry in mounts}
-    check(
+    expect(
         {
             name: rw
             for name, rw in destinations.items()
@@ -224,7 +224,7 @@ def verify_mounts(compose, nginx_id, root):
         source.read_text(encoding="utf-8") + marker + "\n", encoding="utf-8"
     )
     replacement.replace(source)
-    check(
+    expect(
         run(
             *compose,
             "exec",
@@ -242,28 +242,28 @@ def verify_mounts(compose, nginx_id, root):
 def verify_routes(compose, http, https):
     """Exercise all configured site routes and the private probe boundary."""
     for host, content in TLS_SITES.items():
-        check(request(https, host, tls=True), (200, content))
-        check(request(https, host, PING_PATH, tls=True)[0], 404)
+        expect(request(https, host, tls=True), (200, content))
+        expect(request(https, host, PING_PATH, tls=True)[0], 404)
     for host, content in HTTP_SITES.items():
-        check(request(http, host), (200, content))
-        check(request(http, f"www.{host}"), (200, content))
+        expect(request(http, host), (200, content))
+        expect(request(http, f"www.{host}"), (200, content))
     for host in (*HTTP_SITES, "x.tnt.photo"):
-        check(
+        expect(
             request(http, host, "/.well-known/acme-challenge/fixture"),
             (200, "acme-token"),
         )
     for port, tls in ((http, False), (https, True)):
-        check(
+        expect(
             request(port, "x.tnt.photo", "/fixture", tls=tls, extra=("-D", "-"))[1]
             .lower()
             .find("location: https://example.invalid/fixture")
             >= 0,
             True,
         )
-        check(request(port, "x.tnt.photo", "/fixture", tls=tls)[0], 302)
-        check(request(port, "x.tnt.photo", PING_PATH, tls=tls)[0], 404)
-    check(request(https, "tnt.photo", "/.fixture", tls=True)[0], 403)
-    check(
+        expect(request(port, "x.tnt.photo", "/fixture", tls=tls)[0], 302)
+        expect(request(port, "x.tnt.photo", PING_PATH, tls=tls)[0], 404)
+    expect(request(https, "tnt.photo", "/.fixture", tls=True)[0], 403)
+    expect(
         run(
             *compose,
             "exec",
@@ -279,22 +279,22 @@ def verify_routes(compose, http, https):
 
     watchdog = "watchdog.ebi.nu"
     ping = f"/ping/{WATCHDOG_ID}"
-    check(request(https, watchdog, "/", tls=True)[0], 404)
-    check(request(https, watchdog, PING_PATH, tls=True)[0], 404)
-    check(request(https, watchdog, ping, tls=True)[0], 403)
-    check(
+    expect(request(https, watchdog, "/", tls=True)[0], 404)
+    expect(request(https, watchdog, PING_PATH, tls=True)[0], 404)
+    expect(request(https, watchdog, ping, tls=True)[0], 403)
+    expect(
         request(https, watchdog, "/ping/malformed", tls=True, extra=("-X", "POST"))[0],
         404,
     )
-    check(
+    expect(
         request(https, watchdog, ping, tls=True, extra=("--data", "discarded")),
         (200, "POST|0|127.0.0.1:18000"),
     )
-    check(
+    expect(
         request(https, watchdog, ping, tls=True, extra=("--data", "x" * 16385))[0],
         413,
     )
-    check(
+    expect(
         request(
             https,
             "tnt.photo",
@@ -303,6 +303,44 @@ def verify_routes(compose, http, https):
             extra=("-H", "Authorization: Bearer private-token"),
         ),
         (200, "tnt"),
+    )
+
+
+def address(container):
+    """Report the fixture container's sole network address."""
+    return run(
+        "docker",
+        "inspect",
+        "-f",
+        "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+        container,
+    )
+
+
+def health(container):
+    """Report the container's Docker health status."""
+    return run("docker", "inspect", "-f", "{{.State.Health.Status}}", container)
+
+
+def verify_logs(nginx_id):
+    """Verify structured outcomes without exposing private fixture data."""
+    logs = run("docker", "logs", nginx_id, stderr=subprocess.STDOUT)
+    for secret in (WATCHDOG_ID, "private-query", "private-token", PING_PATH):
+        expect(secret in logs, False)
+    entries = [json.loads(line) for line in logs.splitlines() if line.startswith("{")]
+    expect(
+        any(
+            entry["status"] == 502 and entry["server_name"] == "tnt.photo"
+            for entry in entries
+        ),
+        True,
+    )
+    expect(
+        any(
+            entry["upstream_addr"] == f"{NEW_IP}:9000" and entry["status"] == 200
+            for entry in entries
+        ),
+        True,
     )
 
 
@@ -340,22 +378,10 @@ def exercise(root):
         )
         verify_routes(compose, http, https)
 
-        def health():
-            return run("docker", "inspect", "-f", "{{.State.Health.Status}}", nginx_id)
-
-        def address(container):
-            return run(
-                "docker",
-                "inspect",
-                "-f",
-                "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
-                container,
-            )
-
         def public_php():
             return request(https, "tnt.photo", tls=True)
 
-        check(address(old_wordpress_id), OLD_IP)
+        expect(address(old_wordpress_id), OLD_IP)
         run(*compose, "stop", "-t", "5", "wordpress")
         run(*compose, "rm", "-f", "-v", "wordpress")
         # Give the old address to a live container that cannot serve FastCGI.
@@ -367,41 +393,24 @@ def exercise(root):
         }
         save()
         run(*compose, "up", "-d", "--no-deps", "address-reuse")
-        check(address(run(*compose, "ps", "-q", "address-reuse")), OLD_IP)
+        expect(address(run(*compose, "ps", "-q", "address-reuse")), OLD_IP)
         wait_for(lambda: public_php()[0], 502, "PHP request fails with backend stopped")
-        wait_for(health, "unhealthy", "Nginx detects the FastCGI failure")
+        wait_for(
+            lambda: health(nginx_id), "unhealthy", "Nginx detects the FastCGI failure"
+        )
         model["services"]["wordpress"]["networks"]["wp_net"]["ipv4_address"] = NEW_IP
         save()
         run(*compose, "up", "-d", "--no-deps", "wordpress")
         new_wordpress_id = run(*compose, "ps", "-q", "wordpress")
-        check(address(new_wordpress_id), NEW_IP)
-        check(new_wordpress_id != old_wordpress_id, True)
+        expect(address(new_wordpress_id), NEW_IP)
+        expect(new_wordpress_id != old_wordpress_id, True)
         wait_for(public_php, (200, "tnt"), "PHP recovers at the new Docker IP")
-        wait_for(health, "healthy", "Nginx health recovers")
-        check(run(*compose, "ps", "-q", "nginx"), nginx_id)
-        check(run("docker", "top", nginx_id, "-eo", "pid,comm"), workers)
-        check(run("docker", "inspect", "-f", "{{.RestartCount}}", nginx_id), "0")
+        wait_for(lambda: health(nginx_id), "healthy", "Nginx health recovers")
+        expect(run(*compose, "ps", "-q", "nginx"), nginx_id)
+        expect(run("docker", "top", nginx_id, "-eo", "pid,comm"), workers)
+        expect(run("docker", "inspect", "-f", "{{.RestartCount}}", nginx_id), "0")
 
-        logs = run("docker", "logs", nginx_id, stderr=subprocess.STDOUT)
-        for secret in (WATCHDOG_ID, "private-query", "private-token", PING_PATH):
-            check(secret in logs, False)
-        entries = [
-            json.loads(line) for line in logs.splitlines() if line.startswith("{")
-        ]
-        check(
-            any(
-                entry["status"] == 502 and entry["server_name"] == "tnt.photo"
-                for entry in entries
-            ),
-            True,
-        )
-        check(
-            any(
-                entry["upstream_addr"] == f"{NEW_IP}:9000" and entry["status"] == 200
-                for entry in entries
-            ),
-            True,
-        )
+        verify_logs(nginx_id)
     finally:
         run(*compose, "down", "-t", "5", "-v", "--remove-orphans", check=False)
 

@@ -35,6 +35,12 @@ mountinfo, file checksums and inodes showed that Nginx read the legacy copy.
   container create events, existing image IDs and Compose config hashes.
   The source diff contains no MariaDB change for that deploy revision.
 
+The stack definition selects the Compose run directory. Review the active
+Komodo configuration for any additional tracked files and wrapper arguments.
+A config-only Git change can update files under a directory bind without
+reloading Nginx. Use the approved validation and graceful reload procedure
+for later config-only changes.
+
 ## Corrective changes
 
 - Nginx resolves the FastCGI upstream via Docker's embedded DNS with a
@@ -70,42 +76,42 @@ mountinfo, file checksums and inodes showed that Nginx read the legacy copy.
 
 ## Approved rollout and verification
 
-1. Confirm the WordPress image smoke test and the tntphoto job in Lint pass.
-   Run the isolated regression with `python3 tntphoto/tests/fastcgi_recovery.py` on
-   a Docker host with the test subnet 172.31.246.0/24 available. The test
-   uses synthetic data, temporary certificates, loopback-published test
-   ports and a separate Compose project. It checks every configured vhost,
-   ACME serving, YOURLS loader routing, watchdog restrictions, the read-only
-   mount topology, and recovery after a real PHP-FPM replacement.
-2. Obtain approval for the Compose merge and deployment together if the
-   active GitOps procedure runs on push. If deploying selectively, first
-   verify that the merged GitOps revision contains the new upstream, both
-   directories, and the WordPress pool file. Use the Komodo stack for
-   tntphoto on hc.ebi.nu. Coordinate WordPress first for the pool setting,
-   then Nginx for the new mounts. Select a service-only redeploy where
-   dependencies are already running and review the command for forced
-   recreation. The cutover requires recreating Nginx once for the new mounts.
-3. On hc.ebi.nu, check `docker exec nginx nginx -t`, confirm the loaded
-   include set with `docker exec nginx nginx -T 2>&1 | grep '^# configuration file '`,
-   and compare the files in the running mount namespace against the approved
-   checkout. Confirm only the existing 80/443 publications and that
-   18081 is bound to container loopback. Check the probe with
-   `docker exec nginx wget -q -O - http://127.0.0.1:18081/_fpm_ping`
-   and confirm the exact body is pong.
-4. Verify HTTPS and expected content on tnt.photo, ebertek.com and
-   linda-ebert.com with and without www, and on luxy.ebertek.com. Verify a
-   known YOURLS short link at x.tnt.photo against its expected redirect.
-   Confirm HTTP ACME handling against an existing challenge if available
-   and check public ping paths remain inaccessible. For the watchdog,
-   use the approved monitoring check and confirm its UI remains
-   unavailable on the public vhost. Keep real ping IDs out of logs and
-   command output. The lindi-david.se aliases appear in the Compose
-   network declaration without a corresponding Nginx virtual host in this
-   stack. Verify their intended routing separately.
-5. After explicit approval, merge the WordPress PR and verify the published
-   image by immutable digest before approving the downstream image update.
-   Compare MariaDB and Nginx container IDs before and after the
-   WordPress-only update, and verify both health probes and live site checks.
+- Confirm the WordPress image smoke test and the tntphoto job in Lint pass.
+  Run the isolated regression with `python3 tntphoto/tests/fastcgi_recovery.py` on
+  a Docker host with the test subnet 172.31.246.0/24 available. The test
+  uses synthetic data, temporary certificates, loopback-published test
+  ports and a separate Compose project. It checks every configured vhost,
+  ACME serving, YOURLS loader routing, watchdog restrictions, the read-only
+  mount topology, and recovery after a real PHP-FPM replacement.
+- Obtain approval for the Compose merge and deployment together if the
+  active GitOps procedure runs on push. If deploying selectively, first
+  verify that the merged GitOps revision contains the new upstream, both
+  directories, and the WordPress pool file. Use the Komodo stack for
+  tntphoto on hc.ebi.nu. Coordinate WordPress first for the pool setting,
+  then Nginx for the new mounts. Select a service-only redeploy where
+  dependencies are already running and review the command for forced
+  recreation. The cutover requires recreating Nginx once for the new mounts.
+- On hc.ebi.nu, check `docker exec nginx nginx -t`, confirm the loaded
+  include set with `docker exec nginx nginx -T 2>&1 | grep '^# configuration file '`,
+  and compare the files in the running mount namespace against the approved
+  checkout. Confirm only the existing 80/443 publications and that
+  18081 is bound to container loopback. Check the probe with
+  `docker exec nginx wget -q -O - http://127.0.0.1:18081/_fpm_ping`
+  and confirm the exact body is pong.
+- Verify HTTPS and expected content on tnt.photo, ebertek.com and
+  linda-ebert.com with and without www, and on luxy.ebertek.com. Verify a
+  known YOURLS short link at x.tnt.photo against its expected redirect.
+  Confirm HTTP ACME handling against an existing challenge if available
+  and check public ping paths remain inaccessible. For the watchdog,
+  use the approved monitoring check and confirm its UI remains
+  unavailable on the public vhost. Keep real ping IDs out of logs and
+  command output. The lindi-david.se aliases appear in the Compose
+  network declaration without a corresponding Nginx virtual host in this
+  stack. Verify their intended routing separately.
+- After explicit approval, merge the WordPress PR and verify the published
+  image by immutable digest before approving the downstream image update.
+  Compare MariaDB and Nginx container IDs before and after the
+  WordPress-only update, and verify both health probes and live site checks.
 
 ## Rollback and limits
 
