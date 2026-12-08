@@ -82,6 +82,20 @@ jobs:
           docker compose -f ygg-core/compose.yaml config --format json \
             | jq -e '.services.yggflare.image | test("^ghcr[.]io/ebertek/yggflare:main@sha256:[0-9a-f]{64}$")' >/dev/null
 
+  tntphoto-fastcgi:
+    name: tntphoto FastCGI recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Exercise tntphoto mounts, health checks and FastCGI DNS
+        run: python3 tntphoto/tests/fastcgi_recovery.py
+
   grafana-dashboard:
     name: Grafana dashboard provisioning
     runs-on: ubuntu-latest

@@ -24,11 +24,10 @@
       "pinDigests": true
     },
     {
-      "automerge": true,
-      "description": "Automatically merge WordPress digest updates",
+      "automerge": false,
+      "description": "Review WordPress image updates before they can trigger a stack deployment",
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/ebertek/ebertek-wordpress"],
-      "matchUpdateTypes": ["digest", "pinDigest"]
+      "matchPackageNames": ["ghcr.io/ebertek/ebertek-wordpress"]
     },
     {
       "allowedVersions": "/^0\\.\\d+\\.\\d+$/",
