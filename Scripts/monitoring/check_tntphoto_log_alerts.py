@@ -164,7 +164,7 @@ def check_alerts(endpoints):
     rules = http(rules_api, authenticated=True)
     expressions = {rule["title"]: rule["data"][0]["model"]["expr"] for rule in rules}
     assert set(expressions) == {HEARTBEAT, *SYMPTOMS}
-    assert all(rule["notificationSettings"]["receiver"] == RECEIVER for rule in rules)
+    assert all(rule["notification_settings"]["receiver"] == RECEIVER for rule in rules)
 
     def alerts():
         return [

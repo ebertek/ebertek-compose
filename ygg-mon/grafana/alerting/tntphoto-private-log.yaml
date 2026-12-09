@@ -62,7 +62,7 @@ groups:
           service_name: nginx
           severity: warning
         noDataState: OK
-        notificationSettings: &notification
+        notification_settings: &notification
           receiver: tntphoto infrastructure Alertmanager
         title: YggTntphotoNginxPrivateLogHeartbeatMissing
         uid: tntphoto-nginx-log-heartbeat
@@ -87,7 +87,7 @@ groups:
         for: 5m
         labels: *labels
         noDataState: OK
-        notificationSettings: *notification
+        notification_settings: *notification
         title: YggTntphotoNginxPrivateLogPressure
         uid: tntphoto-nginx-log-pressure
 
@@ -111,7 +111,7 @@ groups:
         for: 1m
         labels: *labels
         noDataState: OK
-        notificationSettings: *notification
+        notification_settings: *notification
         title: YggTntphotoNginxPrivateLogMaintenanceErrors
         uid: tntphoto-nginx-log-errors
 
@@ -135,6 +135,6 @@ groups:
         for: 3m
         labels: *labels
         noDataState: OK
-        notificationSettings: *notification
+        notification_settings: *notification
         title: YggTntphotoNginxPrivateLogReopenPending
         uid: tntphoto-nginx-log-reopen
