@@ -128,8 +128,10 @@ read-only bind from the verified deployment revision and keep the current
 image digest. To roll back to the older image that lacks native ping
 configuration, restore that file and bind in the same source revision as
 the older digest. Validate the assembled Compose configuration and redeploy
-WordPress only through the approved Komodo path. Confirm both probes
-respond, and check the Nginx, MariaDB and watchdog container IDs.
+WordPress only through the approved Komodo path. Confirm Nginx receives
+pong, check WordPress Docker health and run a site smoke test. Verify the
+local FastCGI probe when the restored image includes it. Check the Nginx,
+MariaDB and watchdog container IDs.
 
 For an Nginx rollback, retain the Git-managed dynamic upstream and
 read-only directories, validate with nginx -t, and apply through Komodo
