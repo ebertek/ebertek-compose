@@ -75,7 +75,7 @@ def fixture_model(root):
     )["services"]
     datasource = ROOT / "ygg-mon/grafana/tntphoto-loki.yaml"
     alert_rules = root / ALERTS.name
-    rules = ALERTS.read_text(encoding="utf-8").replace("interval: 1m", "interval: 5s")
+    rules = ALERTS.read_text(encoding="utf-8").replace("interval: 1m", "interval: 10s")
     rules = re.sub(r"(?m)^        for: [1-5]m$", "        for: 0s", rules)
     alert_rules.write_text(rules, encoding="utf-8")
     config = root / "alertmanager.yml"
