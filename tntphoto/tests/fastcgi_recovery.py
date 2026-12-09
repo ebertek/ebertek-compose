@@ -222,8 +222,17 @@ def verify_mounts(compose, nginx_id, root):
         },
     )
     expect(
-        run(*compose, "exec", "-T", "nginx", "stat", "-c", "%a", "/run/nginx-private"),
-        "700",
+        run(
+            *compose,
+            "exec",
+            "-T",
+            "nginx",
+            "stat",
+            "-c",
+            "%a:%U:%G",
+            "/run/nginx-private",
+        ),
+        "710:root:nginx",
     )
     source = root / "nginx/conf.d/default.conf"
     marker = "# atomically replaced fixture"
@@ -330,6 +339,14 @@ def health(container):
     return run("docker", "inspect", "-f", "{{.State.Health.Status}}", container)
 
 
+def nginx_pids(container):
+    """Report only Nginx processes, including its master and workers."""
+    rows = run("docker", "top", container, "-eo", "pid,comm").splitlines()[1:]
+    return {
+        int(pid) for pid, command in (row.split() for row in rows) if command == "nginx"
+    }
+
+
 def verify_logs(nginx_id):
     """Verify structured outcomes without exposing private fixture data."""
     logs = run("docker", "logs", nginx_id, stderr=subprocess.STDOUT)
@@ -348,17 +365,184 @@ def verify_logs(nginx_id):
     entries = [json.loads(line) for line in logs.splitlines() if line.startswith("{")]
     expect(
         any(
-            entry["status"] == 502 and entry["server_name"] == "tnt.photo"
+            entry.get("status") == 502 and entry["server_name"] == "tnt.photo"
             for entry in entries
         ),
         True,
     )
     expect(
         any(
-            entry["upstream_addr"] == f"{NEW_IP}:9000" and entry["status"] == 200
+            entry.get("upstream_addr") == f"{NEW_IP}:9000" and entry["status"] == 200
             for entry in entries
         ),
         True,
+    )
+
+
+def has_private_marker(container, filename, marker):
+    """Check a marker without writing any private log content to test output."""
+    return (
+        run(
+            "docker",
+            "exec",
+            container,
+            "sh",
+            "-c",
+            'grep -Fq -- "$1" "$2" && printf present',
+            "sh",
+            marker,
+            filename,
+            check=False,
+            stderr=subprocess.DEVNULL,
+        )
+        == "present"
+    )
+
+
+def stalled_reopen_reported(container, marker):
+    """Check that pressure telemetry reports a pending log after master reopen."""
+    logs = run("docker", "logs", container, stderr=subprocess.STDOUT)
+    expect(marker in logs, False)
+    return any(
+        entry.get("event") == "nginx_private_log_usage"
+        and entry.get("reopen_pending") == 1
+        and entry.get("sampled_percent", 0) >= 75
+        for entry in (
+            json.loads(line) for line in logs.splitlines() if line.startswith("{")
+        )
+    )
+
+
+def verify_stalled_worker(container, https):
+    """Keep the old inode named when a stopped worker cannot reopen it."""
+    prefix = ("docker", "exec", container)
+    rows = run(*prefix, "ps", "-o", "pid,ppid,comm").splitlines()[1:]
+    worker = next(
+        pid
+        for pid, parent, command in (row.split() for row in rows)
+        if parent == "1" and command == "nginx"
+    )
+    marker = "private-stalled-worker-fixture"
+    expect(request(https, "tnt.photo", f"/.fixture?{marker}", tls=True)[0], 403)
+    run(*prefix, "kill", "-STOP", worker)
+    try:
+        run(
+            *prefix,
+            "sh",
+            "-c",
+            "dd if=/dev/zero bs=1M count=11 status=none of=/run/nginx-private/fixture-fill && "
+            'dd if=/dev/zero bs=1M count=2 status=none >> "$1"',
+            "sh",
+            HTTP_ERROR_LOG,
+        )
+        wait_for(
+            lambda: stalled_reopen_reported(container, marker),
+            True,
+            "An unresponsive worker's reopen stays pending under pressure",
+        )
+        run(*prefix, "test", "-f", HTTP_ERROR_LOG)
+        expect(has_private_marker(container, f"{HTTP_ERROR_LOG}.pending", marker), True)
+        expect(has_private_marker(container, f"{HTTP_ERROR_LOG}.1", marker), False)
+    finally:
+        run(*prefix, "rm", "-f", "/run/nginx-private/fixture-fill", check=False)
+        run(*prefix, "kill", "-CONT", worker)
+    wait_for(
+        lambda: has_private_marker(container, f"{HTTP_ERROR_LOG}.1", marker),
+        True,
+        "Resume and reopen the worker before archiving its old log",
+    )
+
+
+def verify_log_rotation(container, https):
+    """Rotate real worker logs, then force archive eviction under pressure."""
+    prefix = ("docker", "exec", container)
+    markers = tuple(f"private-rotation-fixture-{index}" for index in range(4))
+    for marker in markers[:3]:
+        expect(request(https, "tnt.photo", f"/.fixture?{marker}", tls=True)[0], 403)
+        wait_for(
+            lambda marker=marker: has_private_marker(container, HTTP_ERROR_LOG, marker),
+            True,
+            "Nginx workers write to the current log",
+        )
+        run(
+            *prefix,
+            "sh",
+            "-c",
+            'dd if=/dev/zero bs=1M count=2 status=none >> "$1"',
+            "sh",
+            HTTP_ERROR_LOG,
+        )
+        wait_for(
+            lambda marker=marker: has_private_marker(
+                container, f"{HTTP_ERROR_LOG}.1", marker
+            ),
+            True,
+            "Nginx reopened the log and rotated the archive",
+        )
+    expect(has_private_marker(container, f"{HTTP_ERROR_LOG}.2", markers[1]), True)
+    expect(
+        run(*prefix, "ls", "-1", "/run/nginx-private").splitlines(),
+        ["http-error.log", "http-error.log.1", "http-error.log.2"],
+    )
+    expect(
+        run(*prefix, "stat", "-c", "%a:%U:%G", f"{HTTP_ERROR_LOG}.1"), "600:root:root"
+    )
+    expect(
+        subprocess.run(
+            (
+                "docker",
+                "exec",
+                "--user",
+                "nobody",
+                container,
+                "test",
+                "-r",
+                HTTP_ERROR_LOG,
+            ),
+            check=False,
+            timeout=30,
+        ).returncode,
+        1,
+    )
+
+    expect(request(https, "tnt.photo", f"/.fixture?{markers[3]}", tls=True)[0], 403)
+    expect(has_private_marker(container, HTTP_ERROR_LOG, markers[3]), True)
+    run(
+        *prefix,
+        "sh",
+        "-c",
+        'dd if=/dev/zero bs=1M count=10 status=none >> "$1"',
+        "sh",
+        HTTP_ERROR_LOG,
+    )
+
+    def pressure_warning():
+        logs = run("docker", "logs", container, stderr=subprocess.STDOUT)
+        for marker in markers:
+            expect(marker in logs, False)
+        entries = [
+            json.loads(line) for line in logs.splitlines() if line.startswith("{")
+        ]
+        return any(
+            entry.get("event") == "nginx_private_log_usage"
+            and entry["level"] == "warn"
+            and entry["capacity_bytes"] == 16 * 1024 * 1024
+            and entry["sampled_percent"] >= 75
+            and entry["archives_evicted"] > 0
+            for entry in entries
+        )
+
+    wait_for(
+        pressure_warning, True, "Log utilization and archive eviction are reported"
+    )
+    wait_for(
+        lambda: has_private_marker(container, f"{HTTP_ERROR_LOG}.1", markers[3]),
+        True,
+        "Newest diagnostics survive pressure eviction",
+    )
+    expect(request(https, "tnt.photo", "/", tls=True), (200, "tnt"))
+    print(
+        "Private log rotation, worker reopening, pressure eviction and telemetry passed"
     )
 
 
@@ -392,7 +576,8 @@ def exercise(root):
         verify_wordpress(
             compose, old_wordpress_id, model["services"]["wordpress"]["image"]
         )
-        workers = run("docker", "top", nginx_id, "-eo", "pid,comm")
+        workers = nginx_pids(nginx_id)
+        expect(len(workers) > 1, True)
         http, https = (
             run(*compose, "port", "nginx", str(port)).rsplit(":", 1)[1]
             for port in (80, 443)
@@ -456,8 +641,10 @@ def exercise(root):
         wait_for(public_php, (200, "tnt"), "PHP recovers at the new Docker IP")
         wait_for(lambda: health(nginx_id), "healthy", "Nginx health recovers")
         verify_logs(nginx_id)
+        verify_stalled_worker(nginx_id, https)
+        verify_log_rotation(nginx_id, https)
         expect(run(*compose, "ps", "-q", "nginx"), nginx_id)
-        expect(run("docker", "top", nginx_id, "-eo", "pid,comm"), workers)
+        expect(nginx_pids(nginx_id), workers)
         expect(run("docker", "inspect", "-f", "{{.RestartCount}}", nginx_id), "0")
 
     finally:

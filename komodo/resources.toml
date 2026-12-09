@@ -172,6 +172,8 @@ config_files = [
   { path = "../_persistent/prometheus/prometheus.yml", services = ["prometheus"], requires = "Restart" },
   { path = "../_persistent/prometheus/rules_compat.yml", services = ["prometheus"], requires = "Restart" },
   { path = "../_persistent/prometheus/rules_alerts.yml", services = ["prometheus"], requires = "Restart" },
+  { path = "grafana/alerting/tntphoto-private-log.yaml", services = ["grafana"], requires = "Restart" },
+  { path = "grafana/tntphoto-loki.yaml", services = ["grafana"], requires = "Restart" },
 ]
 
 ##

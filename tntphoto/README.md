@@ -63,8 +63,9 @@ for later config-only changes.
 - Access logs use the configured server name, HTTP status, byte count and
   upstream address, status and timing. Raw HTTP warnings and errors,
   including upstream connection and FastCGI diagnostics, go to the
-  root-only `/run/nginx-private/http-error.log` file inside the container.
-  The Docker stdout and stderr stream collected by Alloy carries structured
+  `/run/nginx-private/http-error.log` file inside the container. Only root
+  and the Nginx worker account can access the active log. The Docker stdout
+  and stderr stream collected by Alloy carries structured
   access outcomes and process-level messages. It excludes the private
   request error file. Watchdog access and error logging stay disabled.
   The private file uses a 16 MiB tmpfs and is cleared by container restart.
@@ -87,6 +88,66 @@ directories. The overlapping legacy mount was gone. The private error log
 and its 16 MiB tmpfs were operational. During the WordPress image update,
 Nginx was not recreated and MariaDB and the watchdog kept their container IDs.
 
+## Private error-log maintenance
+
+The Nginx entrypoint starts a maintenance loop in the container. It checks
+every five seconds and rotates the active file at 2 MiB. It renames the
+active file on the same filesystem and signals the verified Nginx master
+with USR1 so workers reopen their file descriptors without a reload. The
+active path can appear while a worker still holds the old inode. Maintenance
+checks the master's descriptors first, then consults the worker descriptors
+as the Nginx worker UID using the container's existing permissions. It keeps
+the `.pending` file named until every inspected process has the active log
+open and has released the old inode. An inaccessible or stalled worker keeps
+the rotation pending and triggers another reopen attempt. Pressure eviction
+only removes confirmed archives, oldest first, at 75% tmpfs utilization.
+The two newest closed archives are root-only. The 16 MiB mount is the hard
+capacity. A burst can fill the active log between polls and lose diagnostics.
+The active and archived logs are cleared on container restart.
+
+Docker logs receive an `nginx_private_log_usage` JSON event once a minute,
+on rotation state changes and on warnings. It reports used bytes, capacity,
+utilization before and after archive eviction, and how many archives were
+removed. The `reopen_pending` field remains set while a reopen is
+unconfirmed. Repeated warnings warrant local inspection of the Nginx master,
+workers and private directory. The private
+error content stays inside Nginx's filesystem.
+
+In Loki, inspect utilization using the Docker collector labels and the
+event field. Add `| level="warn"` to focus on pressure and maintenance
+failures. A repeating event also confirms the maintenance loop is running.
+
+```logql
+{job="integrations/docker",namespace="tntphoto",service_name="nginx"}
+  | json
+  | event="nginx_private_log_usage"
+```
+
+### Alerting
+
+The Grafana rules query Loki using the Docker collector labels above. The
+existing Alloy service on hc forwards Docker telemetry to central Loki.
+An alert-specific Loki datasource UID leaves Grafana's existing default
+Loki datasource intact. Each rule selects the same internal Alertmanager
+contact point, and Alertmanager uses its existing infrastructure Discord
+receiver. The rules aggregate the container streams before evaluation and
+do not modify Grafana's default notification policies.
+
+| Condition          | Threshold                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| Missing heartbeat  | No maintenance event in five minutes for two consecutive minutes                       |
+| Sustained pressure | At least 75% after eviction across the two-minute sample window for five minutes       |
+| Repeated errors    | At least three rotation, eviction or measurement errors in five minutes for one minute |
+| Persistent reopen  | Pending on all observed samples in the two-minute window for three minutes             |
+
+Verify the heartbeat query returns fresh events from hc before enabling
+the Grafana rule group. When applying the changes separately, start Nginx
+maintenance first and then apply the Grafana service update. For a live
+notification check, use one approved test alert through the existing
+routing with a synthetic summary. The isolated CI test uses an Alertmanager
+receiver that discards notifications and exercises forwarding without a
+Discord webhook.
+
 ## Approved rollout and verification
 
 - Run `python3 tntphoto/tests/fastcgi_recovery.py` on a Docker host with the
@@ -95,13 +156,17 @@ Nginx was not recreated and MariaDB and the watchdog kept their container IDs.
   and loopback-published ports in a disposable project. It checks both
   health probes without the compatibility mount, the configured vhosts,
   YOURLS loader, ACME handling, watchdog restrictions and Nginx recovery
-  after WordPress moves to a different IP.
+  after WordPress moves to a different IP. It also checks Nginx worker
+  logging after repeated rotations, archive permissions and eviction, and
+  the sanitized utilization records.
 - Treat approval to merge the Compose change as a deployment decision
   when GitOps is active. Verify the merged checkout drops the compatibility
   file and bind and retains the exact approved WordPress digest. For this
   cleanup, target WordPress only when existing dependencies can be reused.
   Record container IDs before and after to confirm Nginx, MariaDB and the
-  watchdog have been retained.
+  watchdog have been retained. Roll out private log maintenance separately
+  with an approved Nginx-only recreation to apply its entrypoint bind.
+  Verify the Nginx probe and utilization heartbeat after that rollout.
 - On hc.ebi.nu, check `docker exec nginx nginx -t`, confirm the loaded
   include set with `docker exec nginx nginx -T 2>&1 | grep '^# configuration file '`,
   and compare the files in the running mount namespace against the approved
@@ -133,10 +198,17 @@ pong, check WordPress Docker health and run a site smoke test. Verify the
 local FastCGI probe when the restored image includes it. Check the Nginx,
 MariaDB and watchdog container IDs.
 
-For an Nginx rollback, retain the Git-managed dynamic upstream and
-read-only directories, validate with nginx -t, and apply through Komodo
-after approval. Keep the legacy configuration, certificates and data
-backups available for recovery.
+Before rolling back maintenance, pause the four Grafana rules via their
+provisioning file to suppress expected missing heartbeats. For a permanent
+rollback, provision `deleteRules` for the four UIDs, verify they are gone,
+then remove the dedicated contact point and datasource before dropping the
+alerting bind. Grafana persists provisioned rules after a file is removed.
+
+Remove the Nginx entrypoint script and its bind together. Retain the
+Git-managed dynamic upstream, read-only directories, 16 MiB tmpfs, and
+private error log. Validate with nginx -t
+and apply the approved Nginx-only rollback through Komodo. Keep the
+legacy configuration, certificates and data backups available for recovery.
 
 The probes check FastCGI availability and do not exercise WordPress database
 queries, real YOURLS links, active ACME renewals, or watchdog persistence.
