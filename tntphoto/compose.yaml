@@ -204,13 +204,6 @@ services:
       - "/mnt/data/tntphoto_wordpress_data/_data:/var/www/html"
       - "/mnt/data/tntphoto_php_config/_data:/usr/local/etc/php/conf.d"
       - "/mnt/data/tntphoto_php_config/_data/zzz-logging.conf:/usr/local/etc/php-fpm.d/zzz-logging.conf:ro"
-      # Keep the current pinned image compatible until it ships the pool setting.
-      - type: bind
-        source: ./php-fpm/zz-healthcheck.conf
-        target: /usr/local/etc/php-fpm.d/zz-healthcheck.conf
-        read_only: true
-        bind:
-          create_host_path: false
       - "/mnt/data/tntphoto_ebertek_data/_data:/var/www/ebertek"
 
 networks:
