@@ -108,6 +108,20 @@ jobs:
       - name: Verify the pinned dashboard and Grafana provisioning
         run: Scripts/monitoring/check-yggflare-dashboard.sh
 
+  tntphoto-log-alerts:
+    name: tntphoto private log alerts
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Exercise Grafana, Loki and Alertmanager in isolation
+        run: python3 Scripts/monitoring/check_tntphoto_log_alerts.py
+
   prometheus-rules:
     name: Prometheus alert rules
     runs-on: ubuntu-latest

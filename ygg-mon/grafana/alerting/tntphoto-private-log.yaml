@@ -1,0 +1,140 @@
+---
+apiVersion: 1
+
+contactPoints:
+  - name: tntphoto infrastructure Alertmanager
+    orgId: 1
+    receivers:
+      - settings:
+          url: http://alertmanager:9093
+        type: prometheus-alertmanager
+        uid: tntphoto-infra-alertmanager
+
+groups:
+  - folder: Infrastructure
+    interval: 1m
+    name: tntphoto private log maintenance
+    orgId: 1
+    rules:
+      - annotations:
+          summary: tntphoto Nginx private-log telemetry is missing
+          description: The Loki query received no maintenance record in five minutes. Check the loop and the hc Alloy collector.
+        condition: B
+        data:
+          - datasourceUid: tntphoto-loki
+            model:
+              expr: >-
+                sum(count_over_time({job="integrations/docker",namespace="tntphoto",service_name="nginx"}
+                |= "\"event\":\"nginx_private_log_usage\"" [5m])) < bool 1 or vector(1)
+              queryType: instant
+              refId: A
+            refId: A
+            relativeTimeRange: &instant
+              from: 600
+              to: 0
+          - &threshold
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0.5]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [B]
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: A
+              refId: B
+              type: threshold
+            refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+        execErrState: KeepLast
+        for: 2m
+        labels: &labels
+          instance: hc.ebi.nu
+          namespace: tntphoto
+          service_name: nginx
+          severity: warning
+        noDataState: OK
+        notification_settings: &notification
+          receiver: tntphoto infrastructure Alertmanager
+        title: YggTntphotoNginxPrivateLogHeartbeatMissing
+        uid: tntphoto-nginx-log-heartbeat
+
+      - annotations:
+          summary: tntphoto Nginx private logs are under sustained storage pressure
+          description: Tmpfs utilization after eviction stayed at or above 75 percent. Check local retention and pending log files.
+        condition: B
+        data:
+          - datasourceUid: tntphoto-loki
+            model:
+              expr: >-
+                min(min_over_time({job="integrations/docker",namespace="tntphoto",service_name="nginx"}
+                |= "\"event\":\"nginx_private_log_usage\"" | json used_percent="used_percent"
+                | unwrap used_percent | __error__="" [2m])) >= bool 75 or vector(0)
+              queryType: instant
+              refId: A
+            refId: A
+            relativeTimeRange: *instant
+          - *threshold
+        execErrState: KeepLast
+        for: 5m
+        labels: *labels
+        noDataState: OK
+        notification_settings: *notification
+        title: YggTntphotoNginxPrivateLogPressure
+        uid: tntphoto-nginx-log-pressure
+
+      - annotations:
+          summary: tntphoto Nginx private-log maintenance is repeatedly failing
+          description: At least three rotation, eviction or measurement errors were recorded in five minutes. Check the in-container maintenance loop.
+        condition: B
+        data:
+          - datasourceUid: tntphoto-loki
+            model:
+              expr: >-
+                sum(count_over_time({job="integrations/docker",namespace="tntphoto",service_name="nginx"}
+                |= "\"event\":\"nginx_private_log_usage\"" | json maintenance_state="state"
+                | maintenance_state=~"rotation_error|eviction_error|measurement_error" [5m])) >= bool 3 or vector(0)
+              queryType: instant
+              refId: A
+            refId: A
+            relativeTimeRange: *instant
+          - *threshold
+        execErrState: KeepLast
+        for: 1m
+        labels: *labels
+        noDataState: OK
+        notification_settings: *notification
+        title: YggTntphotoNginxPrivateLogMaintenanceErrors
+        uid: tntphoto-nginx-log-errors
+
+      - annotations:
+          summary: tntphoto Nginx workers have a persistently pending log reopen
+          description: Maintenance cannot confirm all workers have reopened. Inspect the old inode and worker descriptors locally before removing any files.
+        condition: B
+        data:
+          - datasourceUid: tntphoto-loki
+            model:
+              expr: >-
+                min(min_over_time({job="integrations/docker",namespace="tntphoto",service_name="nginx"}
+                |= "\"event\":\"nginx_private_log_usage\"" | json reopen_pending="reopen_pending"
+                | unwrap reopen_pending | __error__="" [2m])) >= bool 1 or vector(0)
+              queryType: instant
+              refId: A
+            refId: A
+            relativeTimeRange: *instant
+          - *threshold
+        execErrState: KeepLast
+        for: 3m
+        labels: *labels
+        noDataState: OK
+        notification_settings: *notification
+        title: YggTntphotoNginxPrivateLogReopenPending
+        uid: tntphoto-nginx-log-reopen

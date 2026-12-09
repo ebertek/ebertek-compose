@@ -227,12 +227,26 @@ services:
     mac_address: "0e:be:00:da:00:82"
     networks:
       macvlan1:
+        gw_priority: 1
         ipv4_address: 10.4.21.82
         ipv6_address: fd0e:be00:da00:20:421::82
+      monitoring: {}
     user: 1028:100
     volumes:
       - *tz
       - "/volume2/docker/grafana:/var/lib/grafana"
+      - type: bind
+        source: ./grafana/alerting/tntphoto-private-log.yaml
+        target: /etc/grafana/provisioning/alerting/tntphoto-private-log.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./grafana/tntphoto-loki.yaml
+        target: /etc/grafana/provisioning/datasources/tntphoto-loki.yaml
+        read_only: true
+        bind:
+          create_host_path: false
       - "./grafana/provider.yaml:/etc/grafana/provisioning/dashboards/yggflare.yaml:ro"
       - "./grafana/dashboards:/etc/grafana/yggflare-dashboards:ro"
 
