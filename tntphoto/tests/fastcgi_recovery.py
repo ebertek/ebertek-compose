@@ -1,6 +1,5 @@
 """Exercise the tntphoto Nginx config against disposable Docker services."""
 
-import argparse
 import json
 import re
 import shutil
@@ -63,8 +62,6 @@ def write(root, relative, content):
 def make_fixtures(root):
     """Create test certificates and shared files with no application secrets."""
     shutil.copytree(STACK / "nginx", root / "nginx")
-    if (STACK / "php-fpm").is_dir():
-        shutil.copytree(STACK / "php-fpm", root / "php-fpm")
     (root / "php-ini").mkdir()
     write(root, "logging.conf", "[www]\n")
     for domain in ("tnt.photo", "ebertek.com", "linda-ebert.com", "ebi.nu_ecc"):
@@ -365,60 +362,19 @@ def verify_logs(nginx_id):
     )
 
 
-def verify_image_adoption(compose, model, config, image, https):
-    """Adopt the baked probe, then restore the prior image and pool bind."""
-    services = model["services"]
-    original = services["wordpress"]
-    adopted = {
-        **original,
-        "image": image,
-        "pull_policy": "never",
-        "volumes": [
-            mount for mount in original["volumes"] if mount["target"] != POOL_PATH
-        ],
-    }
-    for service, has_pool_bind in ((adopted, False), (original, True)):
-        services["wordpress"] = service
-        config.write_text(json.dumps(model), encoding="utf-8")
-        run(
-            *compose,
-            "up",
-            "-d",
-            "--no-deps",
-            "--wait",
-            "--wait-timeout",
-            "65",
-            "wordpress",
-        )
-        container = run(*compose, "ps", "-q", "wordpress")
-        expect(
-            run("docker", "inspect", "-f", "{{.Config.Image}}", container),
-            service["image"],
-        )
-        mounts = json.loads(
-            run("docker", "inspect", "-f", "{{json .Mounts}}", container)
-        )
-        expect(
-            any(mount["Destination"] == POOL_PATH for mount in mounts), has_pool_bind
-        )
-        expect(health(container), "healthy")
-        if not has_pool_bind:
-            run(
-                *compose,
-                "exec",
-                "-T",
-                "wordpress",
-                "/usr/local/bin/wordpress-healthcheck",
-            )
-        wait_for(
-            lambda: request(https, "tnt.photo", tls=True),
-            (200, "tnt"),
-            "Nginx serves PHP after the image change",
-        )
-    print("WordPress image adoption without the compatibility bind and rollback passed")
+def verify_wordpress(compose, container, expected_image):
+    """Check that the pinned published image supplies its probe and pool."""
+    expect(re.fullmatch(r".+@sha256:[a-f0-9]{64}", expected_image) is not None, True)
+    image = run("docker", "inspect", "-f", "{{.Config.Image}}", container)
+    expect(image, expected_image)
+    mounts = json.loads(run("docker", "inspect", "-f", "{{json .Mounts}}", container))
+    expect(any(mount["Destination"] == POOL_PATH for mount in mounts), False)
+    expect(health(container), "healthy")
+    run(*compose, "exec", "-T", "wordpress", "/usr/local/bin/wordpress-healthcheck")
+    print(f"Verified the published WordPress probe without a pool bind using {image}")
 
 
-def exercise(root, candidate_image):
+def exercise(root):
     """Remove PHP-FPM, then recover with a new IP and the same Nginx workers."""
     model = configure(root)
     config = root / "compose.json"
@@ -433,6 +389,9 @@ def exercise(root, candidate_image):
         run(*compose, "up", "-d", "--wait", "--wait-timeout", "90")
         nginx_id = run(*compose, "ps", "-q", "nginx")
         old_wordpress_id = run(*compose, "ps", "-q", "wordpress")
+        verify_wordpress(
+            compose, old_wordpress_id, model["services"]["wordpress"]["image"]
+        )
         workers = run("docker", "top", nginx_id, "-eo", "pid,comm")
         http, https = (
             run(*compose, "port", "nginx", str(port)).rsplit(":", 1)[1]
@@ -478,18 +437,25 @@ def exercise(root, candidate_image):
         )
         model["services"]["wordpress"]["networks"]["wp_net"]["ipv4_address"] = NEW_IP
         save()
-        run(*compose, "up", "-d", "--no-deps", "wordpress")
+        run(
+            *compose,
+            "up",
+            "-d",
+            "--no-deps",
+            "--wait",
+            "--wait-timeout",
+            "65",
+            "wordpress",
+        )
         new_wordpress_id = run(*compose, "ps", "-q", "wordpress")
         expect(address(new_wordpress_id), NEW_IP)
         expect(new_wordpress_id != old_wordpress_id, True)
+        verify_wordpress(
+            compose, new_wordpress_id, model["services"]["wordpress"]["image"]
+        )
         wait_for(public_php, (200, "tnt"), "PHP recovers at the new Docker IP")
         wait_for(lambda: health(nginx_id), "healthy", "Nginx health recovers")
         verify_logs(nginx_id)
-        if candidate_image:
-            verify_image_adoption(compose, model, config, candidate_image, https)
-            wait_for(
-                lambda: health(nginx_id), "healthy", "Nginx healthy after rollback"
-            )
         expect(run(*compose, "ps", "-q", "nginx"), nginx_id)
         expect(run("docker", "top", nginx_id, "-eo", "pid,comm"), workers)
         expect(run("docker", "inspect", "-f", "{{.RestartCount}}", nginx_id), "0")
@@ -499,13 +465,8 @@ def exercise(root, candidate_image):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--wordpress-image", help="locally built candidate image to test"
-    )
-    arguments = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="tntphoto-test-") as directory:
         fixture = Path(directory)
         make_fixtures(fixture)
-        exercise(fixture, arguments.wordpress_image)
+        exercise(fixture)
     print("tntphoto mount, routing, watchdog and FastCGI recovery checks passed")

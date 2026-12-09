@@ -56,11 +56,9 @@ for later config-only changes.
 - Nginx checks a native PHP-FPM ping through the same upstream used by the
   sites. The listener binds to 127.0.0.1:18081 inside Nginx and is absent from
   Compose port mappings. Site virtual hosts return 404 for the ping path.
-  The current WordPress digest gets the pool setting through the temporary
-  read-only bind. The replacement WordPress image adds its own local FastCGI
-  health check. Update its pinned digest and remove the temporary mount and
-  file together after verifying the published image. Both new probes use a
-  30-second interval, three retries and a 60-second startup grace period.
+  The pinned WordPress image supplies the pool setting and performs its own
+  local FastCGI check. Both probes use a 30-second interval, three retries
+  and a 60-second startup grace period.
   MariaDB keeps its connection and InnoDB initialization check.
 - Access logs use the configured server name, HTTP status, byte count and
   upstream address, status and timing. Raw HTTP warnings and errors,
@@ -77,32 +75,33 @@ for later config-only changes.
   These PRs require review because merging source changes can dispatch
   GitOps and lead to a deployment.
 
-The merged repository's sync script was exercised in a disposable checkout
-using synthetic environment overrides. It copied both configuration
-directories and the compatibility pool file byte-for-byte, and removed the
-old watchdog source. The private overlay directory listing only contained
-environment files for tntphoto.
+## Verified production rollout
+
+The operator verified deployment revision
+[189f0ab](https://github.com/ebertek/ygg-compose/commit/189f0ab871ec2b3b91bbe2e57a2df1ce4940c268)
+on hc.ebi.nu. WordPress runs digest
+`sha256:1dc18312993e7ed3ef0bf4903652120bdeae808b5a9339b638a5cb082bf34fa1`.
+All six containers were healthy and both functional probes passed. Nginx
+used dynamic Docker DNS and the Git-managed read-only configuration
+directories. The overlapping legacy mount was gone. The private error log
+and its 16 MiB tmpfs were operational. During the WordPress image update,
+Nginx was not recreated and MariaDB and the watchdog kept their container IDs.
 
 ## Approved rollout and verification
 
-- Confirm the WordPress image smoke test and the tntphoto job in Lint pass.
-  Run the isolated regression with `python3 tntphoto/tests/fastcgi_recovery.py` on
-  a Docker host with the test subnet 172.31.246.0/24 available. The test
-  uses synthetic data, temporary certificates, loopback-published test
-  ports and a separate Compose project. It checks every configured vhost,
-  ACME serving, YOURLS loader routing, watchdog restrictions, the read-only
-  mount topology, and recovery after a real PHP-FPM replacement. CI then
-  builds the pinned WordPress PR source locally, adopts it without the pool
-  bind, and rolls back to the original digest with the bind restored. It
-  checks WordPress and Nginx health across both changes.
-- Obtain approval for the Compose merge and deployment together if the
-  active GitOps procedure runs on push. If deploying selectively, first
-  verify that the merged GitOps revision contains the new upstream, both
-  directories, and the WordPress pool file. Use the Komodo stack for
-  tntphoto on hc.ebi.nu. Coordinate WordPress first for the pool setting,
-  then Nginx for the new mounts. Select a service-only redeploy where
-  dependencies are already running and review the command for forced
-  recreation. The cutover requires recreating Nginx once for the new mounts.
+- Run `python3 tntphoto/tests/fastcgi_recovery.py` on a Docker host with the
+  test subnet 172.31.246.0/24 available. The integration uses the published
+  digest in Compose, synthetic application data, temporary certificates
+  and loopback-published ports in a disposable project. It checks both
+  health probes without the compatibility mount, the configured vhosts,
+  YOURLS loader, ACME handling, watchdog restrictions and Nginx recovery
+  after WordPress moves to a different IP.
+- Treat approval to merge the Compose change as a deployment decision
+  when GitOps is active. Verify the merged checkout drops the compatibility
+  file and bind and retains the exact approved WordPress digest. For this
+  cleanup, target WordPress only when existing dependencies can be reused.
+  Record container IDs before and after to confirm Nginx, MariaDB and the
+  watchdog have been retained.
 - On hc.ebi.nu, check `docker exec nginx nginx -t`, confirm the loaded
   include set with `docker exec nginx nginx -T 2>&1 | grep '^# configuration file '`,
   and compare the files in the running mount namespace against the approved
@@ -120,26 +119,22 @@ environment files for tntphoto.
   command output. The lindi-david.se aliases appear in the Compose
   network declaration without a corresponding Nginx virtual host in this
   stack. Verify their intended routing separately.
-- After the transitional deployment passes live checks, approve the
-  WordPress image PR separately. Verify its published digest against the
-  approved source and test the exact digest in isolation. Approve a
-  downstream Compose change that adopts the digest and removes the
-  compatibility pool bind, file and temporary CI candidate build steps.
-  Compare MariaDB and Nginx container IDs before and after the
-  WordPress-only update, and verify both health probes and live site checks.
 
 ## Rollback and limits
 
-Keep the previous Compose revision, current image digest, validated emergency
-Nginx configuration and all data mounts available. Roll back the WordPress
-image with an approved source change to the prior digest and restore the
-temporary pool bind in the same revision if it has been removed. For Nginx,
-prepare an approved source rollback that retains the working dynamic
-upstream, validate it with nginx -t and deploy through Komodo. If the mount
-layout must be reverted, confirm both the Git-managed file and retained
-legacy copy contain the dynamic resolver before recreating Nginx. Use the
-running mount namespace and loaded-file checks after rollback. Preserve data
-and certificates throughout.
+Keep the verified deployment revision and approved image digests available.
+To roll back the bind cleanup alone, restore the former pool file and
+read-only bind from the verified deployment revision and keep the current
+image digest. To roll back to the older image that lacks native ping
+configuration, restore that file and bind in the same source revision as
+the older digest. Validate the assembled Compose configuration and redeploy
+WordPress only through the approved Komodo path. Confirm both probes
+respond, and check the Nginx, MariaDB and watchdog container IDs.
+
+For an Nginx rollback, retain the Git-managed dynamic upstream and
+read-only directories, validate with nginx -t, and apply through Komodo
+after approval. Keep the legacy configuration, certificates and data
+backups available for recovery.
 
 The probes check FastCGI availability and do not exercise WordPress database
 queries, real YOURLS links, active ACME renewals, or watchdog persistence.

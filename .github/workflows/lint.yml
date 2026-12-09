@@ -93,23 +93,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # This pinned source build verifies the transition before the replacement
-      # image is published. Drop these build steps with the compatibility mount.
-      - name: Check out the WordPress health-check candidate
-        uses: actions/checkout@v7
-        with:
-          path: _wordpress-test-image
-          persist-credentials: false
-          ref: fe93d312740165bc3695f9b79e49c5a7e5628845
-          repository: ebertek/ebertek-wordpress
-
-      - name: Build the WordPress candidate without publishing
-        run: docker build --tag tntphoto-wordpress-candidate:local _wordpress-test-image
-
-      - name: Exercise FastCGI recovery, image adoption and rollback
-        run: >-
-          python3 tntphoto/tests/fastcgi_recovery.py
-          --wordpress-image tntphoto-wordpress-candidate:local
+      - name: Exercise FastCGI recovery with the pinned WordPress image
+        run: python3 tntphoto/tests/fastcgi_recovery.py
 
   grafana-dashboard:
     name: Grafana dashboard provisioning
