@@ -34,6 +34,11 @@ from an unavailable Keycloak or Komodo instance, or on obtaining its only backup
 password from the disk being restored. Private keys and backup unlock material
 need independent protected recovery copies; public code refers to their locations.
 
+Include writable network shares in the destructive-deletion scenario. At least
+one retained recovery copy must survive deletion propagated from a production
+host, including through its mounted storage. Verify retention and deletion/pruning
+protection independently; an encrypted mirror on a writable share is insufficient.
+
 ## Existing implementation to preserve
 
 - [Komodo resources](../komodo/resources.toml) own stack assignments, operational
@@ -129,26 +134,26 @@ the corresponding private reports.
 
 ## Recovery stages to implement and rehearse
 
-1. **Independent entry.** Obtain source, approved private configuration and backup
-   access without either production host, production SSO or Komodo. Identify the
-   target host, intended OS and source/image revisions.
-2. **Host provisioning.** Establish supported packages, users and stable UID/GID
-   ownership, Docker/Compose, Periphery, storage, network interfaces, external
-   Docker networks, mount dependencies, firewall/SSH policy and required devices.
-   Reconcile replacement hardware instead of blindly replaying old NIC names.
-3. **Configuration and data recovery.** Restore private configuration and
-   application-consistent recovery points. Preserve file ownership, permissions,
-   symlinks, required ACLs and relevant platform attributes. Verify named-volume
-   mappings and database/image compatibility before starting writers.
-4. **Control-plane recovery.** Recover Komodo's database, keys, configuration and
-   agents. Prevent old schedules and external reconcilers from writing while the
-   restored state is still under validation.
-5. **Service deployment.** Start prerequisites and databases in the defined order,
-   then their consumers. Gate NFS workloads on verified mounts. Verify identity,
-   proxy, DNS and application functionality before resuming automation.
-6. **Acceptance.** Compare against the pre-loss inventory, exercise application
-   readback, verify monitoring and backups, and record recovery point age, elapsed
-   time, any missing data and every manual intervention.
+- **Independent entry.** Obtain source, approved private configuration and backup
+  access without either production host, production SSO or Komodo. Identify the
+  target host, intended OS and source/image revisions.
+- **Host provisioning.** Establish supported packages, users and stable UID/GID
+  ownership, Docker/Compose, Periphery, storage, network interfaces, external
+  Docker networks, mount dependencies, firewall/SSH policy and required devices.
+  Reconcile replacement hardware instead of blindly replaying old NIC names.
+- **Configuration and data recovery.** Restore private configuration and
+  application-consistent recovery points. Preserve file ownership, permissions,
+  symlinks, required ACLs and relevant platform attributes. Verify named-volume
+  mappings and database/image compatibility before starting writers.
+- **Control-plane recovery.** Recover Komodo's database, keys, configuration and
+  agents. Prevent old schedules and external reconcilers from writing while the
+  restored state is still under validation.
+- **Service deployment.** Start prerequisites and databases in the defined order,
+  then their consumers. Gate NFS workloads on verified mounts. Verify identity,
+  proxy, DNS and application functionality before resuming automation.
+- **Acceptance.** Compare against the pre-loss inventory, exercise application
+  readback, verify monitoring and backups, and record recovery point age, elapsed
+  time, any missing data and every manual intervention.
 
 The recovery executor and host recipes must be developed against the captured
 inventory. Do not implement destructive disk/network operations from guessed

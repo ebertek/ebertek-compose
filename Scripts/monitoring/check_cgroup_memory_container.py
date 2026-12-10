@@ -2,11 +2,10 @@
 
 import json
 import subprocess
+import sys
 import tempfile
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
 from pathlib import Path
 
@@ -14,20 +13,34 @@ ROOT = Path(__file__).resolve().parents[2]
 SCOPE = "docker-" + "a" * 64 + ".scope"
 
 
-def run(*arguments, check=True):
+def run(*arguments, check=True, timeout=180):
     """Use isolated fixture names and bounded Docker commands."""
-    return subprocess.run(
-        arguments, capture_output=True, check=check, text=True, timeout=180
-    ).stdout.strip()
+    result = subprocess.run(
+        arguments, capture_output=True, check=False, text=True, timeout=timeout
+    )
+    if check and result.returncode:
+        print(result.stderr[-4000:], file=sys.stderr)
+        result.check_returncode()
+    return result.stdout.strip()
 
 
-def query(endpoint, expression):
-    """Read only the loopback-bound fixture Prometheus API."""
+def query(compose, expression):
+    """Read the fixture API from its internal network without publishing ports."""
     query_string = urllib.parse.urlencode({"query": expression})
-    with urllib.request.urlopen(
-        f"http://{endpoint}/api/v1/query?{query_string}", timeout=5
-    ) as response:
-        result = json.load(response)
+    result = json.loads(
+        run(
+            *compose,
+            "exec",
+            "-T",
+            "probe",
+            "python3",
+            "-c",
+            "import sys, urllib.request; "
+            "print(urllib.request.urlopen(sys.argv[1], timeout=5).read().decode())",
+            f"http://prometheus:9090/api/v1/query?{query_string}",
+            timeout=15,
+        )
+    )
     assert result["status"] == "success"
     return result["data"]["result"]
 
@@ -39,7 +52,7 @@ def wait_for(predicate, description):
         try:
             if predicate():
                 return
-        except (urllib.error.URLError, TimeoutError):
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             pass
         time.sleep(1)
     raise AssertionError(f"Timed out waiting for {description}")
@@ -96,17 +109,9 @@ def prepare_inputs(directory):
 
 def fixture_model(directory):
     """Reuse actual collector security, init, image and healthcheck settings."""
+    source_compose = ["docker", "compose", "-f", str(ROOT / "ygg-mon/compose.yaml")]
     production = json.loads(
-        run(
-            "docker",
-            "compose",
-            "-f",
-            str(ROOT / "ygg-mon/compose.yaml"),
-            "config",
-            "--no-env-resolution",
-            "--format",
-            "json",
-        )
+        run(*source_compose, "config", "--no-env-resolution", "--format=json")
     )["services"]
     cgroup, legacy, alloy, prometheus = prepare_inputs(directory)
     rules = ROOT / "_persistent/prometheus/rules_alerts.yml"
@@ -141,11 +146,18 @@ def fixture_model(directory):
                     "--web.enable-remote-write-receiver",
                 ],
                 "image": production["prometheus"]["image"],
-                "ports": ["127.0.0.1::9090"],
                 "volumes": [
                     f"{prometheus}:/etc/prometheus/prometheus.yml:ro",
                     f"{rules}:/etc/prometheus/rules_alerts.yml:ro",
                 ],
+            },
+            "probe": {
+                "image": collector["image"],
+                "command": ["python3", "-c", "import signal; signal.pause()"],
+                "user": "65534:65534",
+                "read_only": True,
+                "cap_drop": ["ALL"],
+                "security_opt": ["no-new-privileges:true"],
             },
         },
         "volumes": {"cgroup-memory-metrics": {}},
@@ -154,28 +166,27 @@ def fixture_model(directory):
 
 def check_pipeline(compose):
     """Verify fresh metrics, no legacy duplicates, inventory and real recreation."""
-    endpoint = run(*compose, "port", "prometheus", "9090")
     metric = 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/cgroup_memory"}'
-    wait_for(lambda: len(query(endpoint, metric)) == 1, "collector ingestion")
+    wait_for(lambda: len(query(compose, metric)) == 1, "collector ingestion")
     wait_for(
-        lambda: len(query(endpoint, "ygg_optional_expected_targets")) == 1,
+        lambda: len(query(compose, "ygg_optional_expected_targets")) == 1,
         "unchanged optional inventory",
     )
     wait_for(
-        lambda: len(query(endpoint, "ygg:cgroup_memory_collector_fresh")) == 1,
+        lambda: len(query(compose, "ygg:cgroup_memory_collector_fresh")) == 1,
         "new recording rule",
     )
     assert not query(
-        endpoint,
+        compose,
         'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/node_exporter"}',
     )
     wait_for(
         lambda: not query(
-            endpoint, 'ALERTS{alertname="YggCgroupMemoryTelemetryMissing"}'
+            compose, 'ALERTS{alertname="YggCgroupMemoryTelemetryMissing"}'
         ),
         "missing-collector alert clearance",
     )
-    values = query(endpoint, 'ygg_cgroup_memory_slab_bytes{kind="slab_unreclaimable"}')
+    values = query(compose, 'ygg_cgroup_memory_slab_bytes{kind="slab_unreclaimable"}')
     assert len(values) == 1 and float(values[0]["value"][1]) == 5678
     check = (
         "import os; from pathlib import Path; "
@@ -184,12 +195,21 @@ def check_pipeline(compose):
         "assert Path('/metrics/ygg_cgroup_memory.prom').is_file()"
     )
     run(*compose, "exec", "-T", "cgroup-memory", "python3", "-c", check)
-    previous = float(query(endpoint, metric)[0]["value"][1])
+    previous = float(query(compose, metric)[0]["value"][1])
     run(*compose, "up", "--detach", "--force-recreate", "cgroup-memory")
     wait_for(
-        lambda: float(query(endpoint, metric)[0]["value"][1]) > previous,
+        lambda: float(query(compose, metric)[0]["value"][1]) > previous,
         "collection after recreation",
     )
+
+
+def diagnostics(compose):
+    """Keep enough fixture state to diagnose a CI failure before cleanup."""
+    for arguments in (("ps", "--all"), ("logs", "--no-color", "--tail=60")):
+        try:
+            print(run(*compose, *arguments, check=False, timeout=15))
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Fixture diagnostics unavailable: {error}", file=sys.stderr)
 
 
 def main():
@@ -206,13 +226,17 @@ def main():
             "-f",
             str(model),
         ]
+        passed = False
         try:
             run(*compose, "up", "--detach")
             check_pipeline(compose)
             print(
                 "Fresh volume, non-root collection, Alloy ingestion and recreation passed."
             )
+            passed = True
         finally:
+            if not passed:
+                diagnostics(compose)
             run(*compose, "down", "--volumes", "--remove-orphans", check=False)
 
 

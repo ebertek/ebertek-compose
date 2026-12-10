@@ -43,6 +43,8 @@ source changes alone.
 - [ ] Verify scheduled production results, independent destination readback and
       version history. Do not change the source of an existing mirror to cover a
       different host.
+- [ ] Verify that a retained recovery copy survives host-side deletion, including
+      deletion through writable network shares and available pruning credentials.
 - [ ] Restore each supported application data class into isolated storage and
       retain private integrity/functionality evidence.
 
