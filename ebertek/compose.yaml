@@ -50,7 +50,7 @@ services:
       test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/12345' || exit 1"]
       timeout: 5s
     hostname: alloy
-    image: "docker.io/grafana/alloy:v1.22.0"
+    image: "docker.io/grafana/alloy:v1.22.1"
     volumes:
       - *tz
       - "/:/rootfs:ro"
