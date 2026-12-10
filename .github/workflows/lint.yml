@@ -136,7 +136,10 @@ jobs:
         run: Scripts/monitoring/test-ingress-probe.sh
 
       - name: Test cgroup memory textfile collector
-        run: python3 -m unittest discover -s Scripts/monitoring -p test_ygg_cgroup_memory.py
+        run: python3 -m unittest discover -s Scripts/monitoring -p 'test_*cgroup_memory*.py'
+
+      - name: Exercise cgroup collection and Alloy with a fresh Docker volume
+        run: python3 Scripts/monitoring/check_cgroup_memory_container.py
 
       - name: Validate and test Prometheus rules
         working-directory: _persistent/prometheus
@@ -172,6 +175,7 @@ jobs:
             -e ALLOY_DEPLOY_MODE=docker \
             -e PROM_URL=http://prometheus:9090/api/v1/write \
             -e LOKI_URL=http://loki:3100/loki/api/v1/push \
+            -e YGG_CGROUP_TEXTFILE_DIR=/var/lib/ygg-cgroup-memory \
             -v "$PWD/_persistent/loki:/etc/alloy:ro" \
             docker.io/grafana/alloy:v1.22.0 validate /etc/alloy/config.alloy
 
@@ -187,6 +191,7 @@ jobs:
             -e ALLOY_DEPLOY_MODE=docker \
             -e PROM_URL=http://prometheus:9090/api/v1/write \
             -e LOKI_URL=http://loki:3100/loki/api/v1/push \
+            -e YGG_CGROUP_TEXTFILE_DIR=/var/lib/ygg-cgroup-memory \
             -e YGG_OPTIONAL_TEXTFILE_DIR=/rootfs/volume2/docker \
             -v "$config_dir:/etc/alloy:ro" \
             docker.io/grafana/alloy:v1.22.0 validate /etc/alloy
@@ -206,6 +211,15 @@ jobs:
 
       - name: Validate Renovate configuration
         run: npx --yes --package renovate -- renovate-config-validator --strict
+
+  recovery-tooling:
+    name: Recovery inventory and coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s Scripts/recovery
 
   ha-configuration-tool:
     name: Home Assistant configuration reconciliation

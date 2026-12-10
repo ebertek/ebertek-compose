@@ -169,6 +169,7 @@ config_files = [
   { path = "../_persistent/alertmanager/alertmanager.yml", services = ["alertmanager"], requires = "Restart" },
   { path = "../_persistent/loki/config.alloy", services = ["alloy"], requires = "Restart" },
   { path = "../_persistent/loki/entrypoint.sh", services = ["alloy"], requires = "Restart" },
+  { path = "../Scripts/monitoring/ygg-cgroup-memory.py", services = ["cgroup-memory"], requires = "Restart" },
   { path = "../_persistent/prometheus/prometheus.yml", services = ["prometheus"], requires = "Restart" },
   { path = "../_persistent/prometheus/rules_compat.yml", services = ["prometheus"], requires = "Restart" },
   { path = "../_persistent/prometheus/rules_alerts.yml", services = ["prometheus"], requires = "Restart" },
@@ -977,3 +978,111 @@ name = "ebertek-compose-resources"
 linked_repo = "ebertek-compose"
 resource_path = ["komodo/resources.toml"]
 managed = true
+
+##
+
+[[action]]
+name = "Capture recovery inventory"
+description = "Capture private metadata on Pleiades and hc; print counts only. No service changes."
+[action.config]
+file_contents = """
+const hosts = [
+  { server: "pleiades.ygg.nu", root: "/home/docker/ygg-compose", role: "pleiades" },
+  { server: "hc.ebi.nu", root: "/root/ygg-compose", role: "hc" },
+];
+const failures: string[] = [];
+for (const host of hosts) {
+  let exitCode: number | undefined;
+  await komodo.execute_server_terminal(
+    {
+      server: host.server,
+      terminal: "action-recovery-inventory",
+      command: `python3 ${host.root}/Scripts/recovery/inventory.py --host ${host.role} --output /root/ygg-recovery-inventory/${host.role}.json`,
+      init: { command: "bash" },
+    },
+    {
+      onLine: (line) => console.log(`[${host.server}] ${line}`),
+      onFinish: (code) => { exitCode = Number(code); },
+    },
+  );
+  if (exitCode !== 0) failures.push(host.server);
+}
+if (failures.length) throw new Error(`Inventory incomplete on ${failures.join(", ")}`);
+"""
+
+##
+
+[[action]]
+name = "Check recovery coverage"
+description = "Audit private inventories and policies; unknown coverage is a failure, not a recovery claim."
+[action.config]
+file_contents = """
+const hosts = [
+  { server: "pleiades.ygg.nu", root: "/home/docker/ygg-compose", role: "pleiades" },
+  { server: "hc.ebi.nu", root: "/root/ygg-compose", role: "hc" },
+];
+const failures: string[] = [];
+for (const host of hosts) {
+  let exitCode: number | undefined;
+  await komodo.execute_server_terminal(
+    {
+      server: host.server,
+      terminal: "action-recovery-coverage",
+      command: `python3 ${host.root}/Scripts/recovery/coverage.py --inventory /root/ygg-recovery-inventory/${host.role}.json --policy ${host.root}/recovery/hosts/${host.role}.json --output /root/ygg-recovery-reports/${host.role}.json`,
+      init: { command: "bash" },
+    },
+    {
+      onLine: (line) => console.log(`[${host.server}] ${line}`),
+      onFinish: (code) => { exitCode = Number(code); },
+    },
+  );
+  if (exitCode !== 0) failures.push(host.server);
+}
+if (failures.length) throw new Error(`Recovery coverage has blockers on ${failures.join(", ")}`);
+"""
+
+##
+
+[[action]]
+name = "Plan legacy cgroup collector retirement"
+description = "Verify the Compose collector and report whether the recognized host timer can be retired."
+[action.config]
+file_contents = """
+let exitCode: number | undefined;
+await komodo.execute_server_terminal(
+  {
+    server: "pleiades.ygg.nu",
+    terminal: "action-cgroup-retirement-plan",
+    command: "python3 /home/docker/ygg-compose/Scripts/monitoring/retire_cgroup_memory_timer.py",
+    init: { command: "bash" },
+  },
+  {
+    onLine: (line) => console.log(line),
+    onFinish: (code) => { exitCode = Number(code); },
+  },
+);
+if (exitCode !== 0) throw new Error("Cgroup retirement preflight did not pass");
+"""
+
+##
+
+[[action]]
+name = "Retire legacy cgroup collector"
+description = "Explicit one-time migration: verify replacement telemetry, then disable only the recognized legacy timer."
+[action.config]
+file_contents = """
+let exitCode: number | undefined;
+await komodo.execute_server_terminal(
+  {
+    server: "pleiades.ygg.nu",
+    terminal: "action-cgroup-retirement-apply",
+    command: "python3 /home/docker/ygg-compose/Scripts/monitoring/retire_cgroup_memory_timer.py --apply",
+    init: { command: "bash" },
+  },
+  {
+    onLine: (line) => console.log(line),
+    onFinish: (code) => { exitCode = Number(code); },
+  },
+);
+if (exitCode !== 0) throw new Error("Cgroup collector retirement failed or was refused");
+"""

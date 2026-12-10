@@ -412,8 +412,20 @@ prometheus.scrape "linux_node" {
   scrape_timeout = "10s"
   targets = discovery.relabel.metrics_integrations_node.output
   forward_to = [
-    prometheus.remote_write.local.receiver,
+    prometheus.relabel.node_without_legacy_cgroup.receiver,
   ]
+}
+
+// Old host-timer files may remain during migration. Only the dedicated
+// collector job may publish these metrics; optional inventory stays intact.
+prometheus.relabel "node_without_legacy_cgroup" {
+  forward_to = [prometheus.remote_write.local.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "ygg_cgroup_memory_.+"
+    action        = "drop"
+  }
 }
 
 prometheus.exporter.unix "node" {
@@ -444,6 +456,53 @@ prometheus.exporter.unix "node" {
   textfile {
     directory = sys.env("YGG_OPTIONAL_TEXTFILE_DIR")
   }
+}
+
+// A component in this Alloy process, using the collector's read-only volume.
+// Hosts without the explicit directory setting do not scrape this component.
+prometheus.exporter.unix "cgroup_memory" {
+  set_collectors = ["textfile"]
+
+  textfile {
+    directory = sys.env("YGG_CGROUP_TEXTFILE_DIR")
+  }
+}
+
+discovery.relabel "metrics_integrations_cgroup_memory" {
+  targets = prometheus.exporter.unix.cgroup_memory.targets
+
+  rule {
+    target_label = "__tmp_cgroup_directory"
+    replacement  = sys.env("YGG_CGROUP_TEXTFILE_DIR")
+  }
+
+  rule {
+    source_labels = ["__tmp_cgroup_directory"]
+    regex         = ".+"
+    action        = "keep"
+  }
+
+  rule {
+    target_label = "namespace"
+    replacement  = sys.env("ALLOY_HOST")
+  }
+
+  rule {
+    target_label = "job"
+    replacement  = "integrations/cgroup_memory"
+  }
+
+  rule {
+    target_label = "instance"
+    replacement  = sys.env("ALLOY_HOST") + ":38080"
+  }
+}
+
+prometheus.scrape "cgroup_memory" {
+  scrape_interval = "30s"
+  scrape_timeout  = "10s"
+  targets         = discovery.relabel.metrics_integrations_cgroup_memory.output
+  forward_to      = [prometheus.remote_write.local.receiver]
 }
 
 prometheus.exporter.cadvisor "docker" {
