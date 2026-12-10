@@ -54,6 +54,12 @@ SAFE_NETWORK_OPTIONS = {
     "com.docker.network.driver.mtu": r"[0-9]{1,6}",
     "parent": r"[A-Za-z0-9_.:-]{1,64}",
 }
+SAFE_TMPFS_OPTION = re.compile(
+    r"(?:rw|ro|exec|noexec|suid|nosuid|dev|nodev|sync|async|dirsync|"
+    r"atime|noatime|relatime|strictatime|lazytime|nolazytime|"
+    r"(?:uid|gid)=[0-9]{1,20}|mode=[0-7]{3,4}|"
+    r"(?:size|nr_inodes|nr_blocks)=[0-9]{1,20}[kKmMgGtTpPeE%]?)"
+)
 
 
 class InventoryError(Exception):
@@ -139,6 +145,41 @@ def selected_options(options, patterns):
     return safe, redacted
 
 
+def valid_tmpfs_configuration(value):
+    """Validate configured targets without accepting arbitrary inspect structure."""
+    if value is None:
+        return True
+    if not isinstance(value, dict):
+        return False
+    return all(
+        isinstance(target, str)
+        and target.startswith("/")
+        and str(PurePosixPath(target)) == target
+        and ".." not in PurePosixPath(target).parts
+        and not any(
+            ord(character) < 32 or ord(character) == 127 for character in target
+        )
+        and isinstance(options, str)
+        for target, options in value.items()
+    )
+
+
+def configured_tmpfs_records(value):
+    """Preserve declarations separately from observed mounts; omit unknown options."""
+    records = []
+    for target, options in sorted(as_dict(value).items()):
+        entries = [item.strip() for item in options.split(",") if item.strip()]
+        selected = [item for item in entries if SAFE_TMPFS_OPTION.fullmatch(item)]
+        records.append(
+            {
+                "target": target,
+                "options": selected,
+                "redacted_option_count": len(entries) - len(selected),
+            }
+        )
+    return records
+
+
 def container_record(raw):
     """Select recovery metadata; deliberately omit environment and command data."""
     config = as_dict(raw.get("Config"))
@@ -191,6 +232,7 @@ def container_record(raw):
             "name": as_text(restart.get("Name")),
             "maximum_retry_count": restart.get("MaximumRetryCount", 0),
         },
+        "configured_tmpfs": configured_tmpfs_records(host_config.get("Tmpfs")),
         "mounts": mounts,
         "networks": networks,
     }
@@ -290,7 +332,9 @@ def valid_docker_object(raw, kind):
         return False
     if not as_text(raw.get("Id")) or not as_text(raw["Config"].get("Image")):
         return False
-    if not isinstance(raw.get("Mounts"), list):
+    if not isinstance(raw.get("Mounts"), list) or not valid_tmpfs_configuration(
+        raw["HostConfig"].get("Tmpfs")
+    ):
         return False
     return all(
         isinstance(mount, dict)
@@ -557,6 +601,34 @@ def filesystem_source(value):
     return value
 
 
+def filesystem_identity(mount):
+    """Select only backing identity fields from a mount-table entry."""
+    return {
+        "mount_target": mount["target"],
+        "mount_source": filesystem_source(mount.get("source")),
+        "fstype": as_text(mount.get("fstype")),
+        "uuid": as_text(mount.get("uuid")),
+    }
+
+
+def filesystem_mapping(path, candidates):
+    """Keep tied mount-table rows ambiguous rather than guessing the active layer."""
+    longest = max(len(item["target"]) for item in candidates)
+    identities = [
+        filesystem_identity(mount)
+        for mount in candidates
+        if len(mount["target"]) == longest
+    ]
+    identities.sort(key=lambda item: json.dumps(item, sort_keys=True))
+    record = {"path": path, "mapped": True, "ambiguous": len(identities) > 1}
+    if record["ambiguous"]:
+        record["mount_target"] = identities[0]["mount_target"]
+        record["mount_candidates"] = identities
+    else:
+        record.update(identities[0])
+    return record
+
+
 def filesystem_inventory(docker, runner):
     """Associate paths with the local mount table without walking NFS directories."""
     raw = runner.json(
@@ -592,17 +664,7 @@ def filesystem_inventory(docker, runner):
                 runner.error("filesystems", "path_not_mapped")
             records.append({"path": path, "mapped": False})
             continue
-        mount = max(candidates, key=lambda item: len(item["target"]))
-        records.append(
-            {
-                "path": path,
-                "mapped": True,
-                "mount_target": mount["target"],
-                "mount_source": filesystem_source(mount.get("source")),
-                "fstype": as_text(mount.get("fstype")),
-                "uuid": as_text(mount.get("uuid")),
-            }
-        )
+        records.append(filesystem_mapping(path, candidates))
     return records
 
 
@@ -658,6 +720,8 @@ def collect_inventory(host, runner=None, system_root=Path("/")):
             "Driver options marked redacted require a separately reviewed private source.",
             "Per-user systemd definitions under home directories are not enumerated.",
             "Filesystem mapping uses mount-table prefixes and does not resolve source symlinks.",
+            "Configured tmpfs targets do not establish the effective container mount type.",
+            "Equal-target mount-table layers remain ambiguous without effective mount evidence.",
         ],
     }
     report["errors"] = runner.errors

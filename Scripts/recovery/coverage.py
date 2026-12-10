@@ -12,7 +12,7 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
-from inventory import InventoryError, write_private_report
+from inventory import SAFE_TMPFS_OPTION, InventoryError, write_private_report
 
 
 class ValidationError(ValueError):
@@ -317,6 +317,25 @@ def _validate_containers(containers):
         _array(container.get("mounts"))
         for mount in container["mounts"]:
             _validate_mount(mount)
+        _validate_configured_tmpfs(container.get("configured_tmpfs", []))
+
+
+def _validate_configured_tmpfs(items):
+    _array(items)
+    targets = set()
+    for item in items:
+        _object(item, {"target", "options", "redacted_option_count"})
+        _path(item["target"])
+        if item["target"] in targets:
+            raise ValidationError("Duplicate configured tmpfs target")
+        targets.add(item["target"])
+        _array(item["options"])
+        for option in item["options"]:
+            if not isinstance(option, str) or not SAFE_TMPFS_OPTION.fullmatch(option):
+                raise ValidationError("Invalid configured tmpfs option")
+        count = item["redacted_option_count"]
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            raise ValidationError("Invalid tmpfs option redaction count")
 
 
 def _validate_volumes(volumes):
@@ -339,6 +358,24 @@ def _validate_filesystems(filesystems):
         if filesystem["path"] in filesystem_paths:
             raise ValidationError("Duplicate filesystem mapping")
         filesystem_paths.add(filesystem["path"])
+        if "ambiguous" in filesystem and not isinstance(filesystem["ambiguous"], bool):
+            raise ValidationError("Invalid filesystem ambiguity status")
+        if filesystem.get("ambiguous") or "mount_candidates" in filesystem:
+            _validate_mount_candidates(filesystem)
+
+
+def _validate_mount_candidates(filesystem):
+    candidates = filesystem.get("mount_candidates")
+    _array(candidates)
+    if filesystem.get("ambiguous") is not True or len(candidates) < 2:
+        raise ValidationError("Inconsistent filesystem ambiguity metadata")
+    _path(filesystem.get("mount_target"))
+    for candidate in candidates:
+        _object(candidate, {"mount_target", "mount_source", "fstype", "uuid"})
+        if candidate["mount_target"] != filesystem["mount_target"] or not all(
+            isinstance(value, str) for value in candidate.values()
+        ):
+            raise ValidationError("Invalid filesystem candidate identity")
 
 
 def _block(report, code, **context):
@@ -389,6 +426,10 @@ def _check_sources(report, inventory, policy, now):
             observed = filesystems.get(filesystem_path)
             if observed is None:
                 _block(report, "EXTERNAL_IDENTITY_MISSING", source=subject)
+            elif observed.get("ambiguous"):
+                _block(report, "EXTERNAL_IDENTITY_AMBIGUOUS", source=subject)
+            elif observed.get("fstype") == "autofs":
+                _block(report, "EXTERNAL_IDENTITY_UNVERIFIED", source=subject)
             else:
                 identity = {key: observed.get(key) for key in source["identity"]}
                 identity["uuid"] = identity["uuid"] or None
@@ -397,11 +438,21 @@ def _check_sources(report, inventory, policy, now):
 
 
 def _check_mounts(report, container, sources, volume_names):
+    configured_tmpfs = {
+        item["target"] for item in container.get("configured_tmpfs", [])
+    }
     for mount in container["mounts"]:
         report["counts"]["mounts"] += 1
         kind = mount["type"]
         if kind == "tmpfs":
             continue
+        if mount["target"] in configured_tmpfs:
+            _block(
+                report,
+                "TMPFS_MOUNT_OVERLAP_UNVERIFIED",
+                container=container["id"],
+                target=mount["target"],
+            )
         source = mount.get("volume_name") if kind == "volume" else mount.get("source")
         if kind not in {"bind", "volume"}:
             _block(

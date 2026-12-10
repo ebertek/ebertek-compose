@@ -21,7 +21,7 @@ source changes alone.
 
 ## Authoritative inventory
 
-- [ ] Capture both live host inventories and store them privately.
+- [x] Capture both live host inventories and store them privately.
 - [ ] Compare actual workloads with all declared stacks, optional profiles,
       independent repositories, host services, timers and cron jobs.
 - [ ] Classify every bind source and named volume. Include read-only application

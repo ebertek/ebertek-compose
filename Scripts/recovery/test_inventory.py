@@ -441,6 +441,100 @@ class InventoryTests(InventoryFixture):
             inventory.collect_inventory("unapproved", self.runner, self.root)
 
 
+class MountMetadataTests(InventoryFixture):
+    """Preserve mount declarations and uncertainty without exposing raw options."""
+
+    def test_configured_tmpfs_does_not_replace_a_volume_observation(self):
+        """A potentially shadowed volume stays inventoried with safe tmpfs options."""
+        self.runner.containers[0]["HostConfig"]["Tmpfs"] = {
+            "/anonymous": f"rw,size=256m,mode=1777,password={SECRET},{SECRET}",
+            "/scratch": "",
+            "/app/xdg": "uid=1028,gid=100,exec,size=50M,mode=0755",
+        }
+        report = self.collect()
+        container = report["docker"]["containers"][0]
+        declarations = {item["target"]: item for item in container["configured_tmpfs"]}
+        self.assertTrue(report["complete"])
+        self.assertEqual(
+            declarations["/anonymous"]["options"], ["rw", "size=256m", "mode=1777"]
+        )
+        self.assertEqual(declarations["/anonymous"]["redacted_option_count"], 2)
+        self.assertEqual(declarations["/scratch"]["options"], [])
+        self.assertIn("uid=1028", declarations["/app/xdg"]["options"])
+        volume = next(
+            item for item in container["mounts"] if item["target"] == "/anonymous"
+        )
+        self.assertEqual(volume["type"], "volume")
+        self.assertEqual(volume["volume_name"], "c" * 64)
+        self.assertNotIn(SECRET, json.dumps(report))
+
+    def test_invalid_tmpfs_metadata_is_incomplete_without_disclosure(self):
+        """Malformed declarations cannot silently turn into an empty success."""
+        for value in (
+            [SECRET],
+            {"/tmp": [SECRET]},
+            {"relative": "rw"},
+            {"/tmp/../other": "rw"},
+            {"/tmp\n" + SECRET: "rw"},
+        ):
+            with self.subTest(value_type=type(value).__name__):
+                self.runner.containers[0]["HostConfig"]["Tmpfs"] = value
+                report = self.collect()
+                self.assertFalse(report["complete"])
+                self.assertEqual(len(report["docker"]["containers"]), 1)
+                self.assertIn(
+                    {
+                        "stage": "docker.container.inspect",
+                        "code": "incomplete_metadata",
+                    },
+                    report["errors"],
+                )
+                self.assertNotIn(SECRET, json.dumps(report))
+
+    def test_equal_target_mount_layers_are_ambiguous_in_either_order(self):
+        """Findmnt ordering cannot choose between an automounter and its NFS layer."""
+        mounts = [
+            {"target": "/", "source": "/dev/root", "fstype": "ext4", "uuid": "root"},
+            {"target": "/volume2", "source": "systemd-1", "fstype": "autofs"},
+            {
+                "target": "/volume2",
+                "source": "nas:/export",
+                "fstype": "nfs4",
+                "options": SECRET,
+            },
+        ]
+        results = []
+        for ordered in (mounts, list(reversed(mounts))):
+            self.runner.overrides["filesystems"] = {"filesystems": ordered}
+            report = self.collect()
+            self.assertTrue(report["complete"])
+            results.append(report["filesystems"])
+        self.assertEqual(results[0], results[1])
+        mapped = next(
+            item for item in results[0] if item["path"] == "/volume2/docker/app"
+        )
+        self.assertTrue(mapped["mapped"])
+        self.assertTrue(mapped["ambiguous"])
+        self.assertEqual(mapped["mount_target"], "/volume2")
+        self.assertNotIn("mount_source", mapped)
+        self.assertNotIn("fstype", mapped)
+        self.assertNotIn("uuid", mapped)
+        self.assertEqual(
+            {item["fstype"] for item in mapped["mount_candidates"]}, {"autofs", "nfs4"}
+        )
+        self.assertNotIn(SECRET, json.dumps(results))
+
+    def test_single_automounter_remains_observed_without_inventing_backing(self):
+        """An autofs-only table entry is recorded without claiming an NFS export."""
+        self.runner.overrides["filesystems"] = {
+            "filesystems": [{"target": "/", "source": "systemd-1", "fstype": "autofs"}]
+        }
+        mapped = self.collect()["filesystems"][0]
+        self.assertFalse(mapped["ambiguous"])
+        self.assertEqual(mapped["fstype"], "autofs")
+        self.assertEqual(mapped["mount_source"], "systemd-1")
+
+
 class InventoryCommandTests(InventoryFixture):
     """Verify CLI status reporting remains sanitized and fail closed."""
 

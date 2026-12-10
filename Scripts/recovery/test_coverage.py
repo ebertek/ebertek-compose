@@ -253,6 +253,127 @@ class ContainerCoverageTests(CoverageFixture):
         self.assertIn("POLICY_INVALID", self.codes())
 
 
+class MountAmbiguityTests(CoverageFixture):
+    """Declarations and stacked mount rows never establish the effective layer."""
+
+    def make_external(self):
+        """Declare matching synthetic external provenance for the fixture bind."""
+        identity = {"mount_source": "nas:/export", "fstype": "nfs4", "uuid": None}
+        self.policy["sources"][0] = {
+            "type": "bind",
+            "source": "/data/app",
+            "classification": "external",
+            "identity": identity,
+            "verify_ref": "recipe:check-nfs",
+            "evidence": evidence(),
+        }
+        self.inventory["filesystems"][0].update(identity, uuid="")
+
+    def add_ambiguous_layers(self):
+        """Retain both candidate identities without selecting the NFS layer."""
+        self.inventory["filesystems"][0].update(
+            ambiguous=True,
+            mount_target="/data",
+            mount_candidates=[
+                {
+                    "mount_target": "/data",
+                    "mount_source": "systemd-1",
+                    "fstype": "autofs",
+                    "uuid": "",
+                },
+                {
+                    "mount_target": "/data",
+                    "mount_source": "nas:/export",
+                    "fstype": "nfs4",
+                    "uuid": "",
+                },
+            ],
+        )
+
+    def test_old_snapshots_without_optional_metadata_remain_compatible(self):
+        """Existing files are still accepted without inventing new observations."""
+        self.make_external()
+        self.assertNotIn("configured_tmpfs", self.inventory["docker"]["containers"][0])
+        self.assertNotIn("ambiguous", self.inventory["filesystems"][0])
+        self.assertTrue(self.report()["ready"])
+
+    def test_configured_tmpfs_without_overlap_is_compatible(self):
+        """Configured temporary mounts do not create imaginary persistent sources."""
+        self.inventory["docker"]["containers"][0]["configured_tmpfs"] = [
+            {
+                "target": "/scratch",
+                "options": ["rw", "size=256m"],
+                "redacted_option_count": 0,
+            }
+        ]
+        self.assertTrue(self.report()["ready"])
+
+    def test_tmpfs_volume_overlap_remains_blocked_and_volume_requires_policy(self):
+        """A tmpfs declaration cannot erase a potentially shadowed volume."""
+        self.inventory["docker"]["containers"][0]["configured_tmpfs"] = [
+            {"target": "/volume", "options": [], "redacted_option_count": 0}
+        ]
+        self.assertEqual(self.codes(), {"TMPFS_MOUNT_OVERLAP_UNVERIFIED"})
+        self.policy["sources"].pop()
+        self.assertEqual(
+            self.codes(),
+            {"TMPFS_MOUNT_OVERLAP_UNVERIFIED", "MOUNT_UNDECLARED", "VOLUME_UNDECLARED"},
+        )
+        self.assertEqual(self.report()["counts"]["mounts"], 4)
+
+    def test_tmpfs_metadata_does_not_accept_unknown_options(self):
+        """Unsupported option values are invalid input and stay out of public logs."""
+        self.inventory["docker"]["containers"][0]["configured_tmpfs"] = [
+            {
+                "target": "/scratch",
+                "options": ["password=" + SECRET],
+                "redacted_option_count": 0,
+            }
+        ]
+        self.assertEqual(self.codes(), {"INVENTORY_INVALID"})
+        self.assertNotIn(
+            SECRET, json.dumps(recovery_coverage.public_summary(self.report()))
+        )
+
+    def test_matching_candidate_cannot_prove_ambiguous_external_identity(self):
+        """Even a policy-matching candidate cannot select the actual stacked mount."""
+        self.make_external()
+        self.add_ambiguous_layers()
+        self.assertEqual(self.codes(), {"EXTERNAL_IDENTITY_AMBIGUOUS"})
+        for key in ("mount_source", "fstype", "uuid"):
+            del self.inventory["filesystems"][0][key]
+        self.assertEqual(self.codes(), {"EXTERNAL_IDENTITY_AMBIGUOUS"})
+
+    def test_named_volume_external_identity_also_rejects_ambiguity(self):
+        """Volume-backed external dependencies use the same backing identity gate."""
+        self.make_external()
+        self.add_ambiguous_layers()
+        self.inventory["docker"]["volumes"][0]["mountpoint"] = "/data/app"
+        external = self.policy["sources"].pop(0)
+        external.update(type="volume", source="example_data")
+        self.policy["sources"][-1] = external
+        self.policy["sources"].append(backup("bind", "/data/app"))
+        self.assertEqual(self.codes(), {"EXTERNAL_IDENTITY_AMBIGUOUS"})
+
+    def test_autofs_only_identity_is_unverified_even_when_policy_matches(self):
+        """An automounter identity does not identify the intended external storage."""
+        self.make_external()
+        self.policy["sources"][0]["identity"].update(
+            mount_source="systemd-1", fstype="autofs"
+        )
+        self.inventory["filesystems"][0].update(
+            mount_source="systemd-1", fstype="autofs"
+        )
+        self.assertEqual(self.codes(), {"EXTERNAL_IDENTITY_UNVERIFIED"})
+
+    def test_false_ambiguity_flag_cannot_hide_multiple_candidates(self):
+        """Conflicting optional metadata is rejected rather than ignored."""
+        self.make_external()
+        self.add_ambiguous_layers()
+        self.inventory["filesystems"][0]["ambiguous"] = False
+        self.assertEqual(self.codes(), {"INVENTORY_INVALID"})
+
+
 class PolicyCoverageTests(CoverageFixture):
     """Policy provenance and evidence keep incomplete recovery plans blocked."""
 

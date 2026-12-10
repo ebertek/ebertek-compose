@@ -91,6 +91,12 @@ Inventory host units and their source paths as well as Compose services. A metad
 inventory does not copy their contents: approved private host configuration still
 needs to be captured or represented by a reviewed provisioning recipe.
 
+Docker volume metadata and configured tmpfs targets can overlap. Preserve both
+declarations until the effective container filesystem is verified; a volume entry
+alone does not establish that the application writes to it. Likewise, ambiguous
+stacked mount-table entries and autofs placeholders do not establish the backing
+storage identity or its health. These cases must remain explicit recovery blockers.
+
 ## Declare and check recovery coverage
 
 Private host policies live at `recovery/hosts/pleiades.json` and
