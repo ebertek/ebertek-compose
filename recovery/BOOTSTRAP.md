@@ -52,6 +52,10 @@ corresponding `6` suffix for IPv6. Use the approved replacement NIC and
 isolated address pools. Match the Docker network name expected by the isolated
 workload checkout. The installer validates the settings and refuses a
 pre-existing Docker network with different settings at activation.
+The network reserves the host addresses under distinct `host4` and `host6`
+names. A legacy network is accepted only when both address families already
+reserve the expected host addresses; recovery does not recreate a mismatched
+network.
 
 ```bash
 sudo python3 Scripts/recovery/bootstrap.py install --role "$ROLE" \
@@ -68,6 +72,10 @@ their names and IDs are free. It leaves homes and application ownership alone.
 A locked journal under `/var/lib/ygg-recovery` records the completed stages.
 Rerun the same command after an interruption. Every run rechecks the earlier
 stages and verifies the journal against the same source, target and inputs.
+The journal pins every installed artifact and all materialization settings.
+The advisory `blocking_issues` list may be resolved between install and
+activation without invalidating the journal. Activation still checks the
+current list and requires passing recovery coverage.
 
 The command installs source-owned units without enabling or starting them.
 A separate `--activate --inventory "$INVENTORY" --policy "$POLICY"` invocation

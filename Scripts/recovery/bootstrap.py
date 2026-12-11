@@ -303,15 +303,18 @@ def verify_existing_macvlan(variables):
         .split("\t")
     )
     driver, parent, ipam = map(json.loads, fields)
-    actual = {
-        (
-            item.get("Subnet"),
-            item.get("Gateway"),
-            item.get("IPRange"),
-            (item.get("AuxiliaryAddresses") or {}).get("host"),
+    actual = set()
+    for item in ipam:
+        family = ipaddress.ip_network(item["Subnet"]).version
+        addresses = item.get("AuxiliaryAddresses") or {}
+        actual.add(
+            (
+                item.get("Subnet"),
+                item.get("Gateway"),
+                item.get("IPRange"),
+                addresses.get(f"host{family}", addresses.get("host")),
+            )
         )
-        for item in ipam
-    }
     expected = {
         (
             variables[f"YGG_DOCKER_SUBNET{family}"],
@@ -670,6 +673,27 @@ def target_network(role, target, files):
     return verify_macvlan(data, target["nics"])
 
 
+def installation_identity(source_revision, manifest, target, files):
+    """Pin installed inputs while allowing separately gated blockers to be resolved."""
+    installation_manifest = {
+        key: value for key, value in manifest.items() if key != "blocking_issues"
+    }
+    return sha256(
+        json.dumps(
+            [
+                source_revision,
+                installation_manifest,
+                target,
+                [
+                    (str(path), sha256(data), mode, uid, gid)
+                    for path, data, mode, uid, gid in files
+                ],
+            ],
+            sort_keys=True,
+        ).encode()
+    )
+
+
 def install(args, manifest, files):
     """Apply ordered stages on the explicitly named recovery host."""
     require(os.geteuid() == 0 and args.target, "ROOT_AND_TARGET_REQUIRED")
@@ -682,20 +706,7 @@ def install(args, manifest, files):
         if args.activate
         else []
     )
-    identity = sha256(
-        json.dumps(
-            [
-                args.source_revision,
-                manifest,
-                target,
-                [
-                    (str(path), sha256(data), mode, uid, gid)
-                    for path, data, mode, uid, gid in files
-                ],
-            ],
-            sort_keys=True,
-        ).encode()
-    )
+    identity = installation_identity(args.source_revision, manifest, target, files)
     work = Path("/var/lib/ygg-recovery")
     require(not work.is_symlink(), "JOURNAL_SYMLINK")
     work.mkdir(mode=0o700, exist_ok=True)
