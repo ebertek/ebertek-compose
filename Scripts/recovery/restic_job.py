@@ -1,6 +1,7 @@
 """Run an adopted Restic systemd job with inputs from a private file."""
 
 import argparse
+import contextlib
 import datetime
 import json
 import os
@@ -54,6 +55,35 @@ def command_for(action, profile):
     ]
 
 
+@contextlib.contextmanager
+def open_log(value):
+    """Create a private job log directory and refuse unsafe existing targets."""
+    path = Path(value)
+    parent = path.parent
+    if not path.is_absolute() or parent.resolve() != parent:
+        raise ValueError("Invalid log path")
+    parent.mkdir(mode=0o700, exist_ok=True)
+    directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        metadata = os.fstat(directory)
+        if metadata.st_uid != 0 or stat.S_IMODE(metadata.st_mode) != 0o700:
+            raise ValueError("Invalid log directory")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+        descriptor = os.open(path.name, flags, 0o600, dir_fd=directory)
+    finally:
+        os.close(directory)
+    with os.fdopen(descriptor, "a") as log:
+        metadata = os.fstat(log.fileno())
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_uid != 0
+            or stat.S_IMODE(metadata.st_mode) != 0o600
+            or metadata.st_nlink != 1
+        ):
+            raise ValueError("Invalid log target")
+        yield log
+
+
 def main(argv=None):
     """Read private references without sourcing a shell configuration."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -81,13 +111,7 @@ def main(argv=None):
                 raise ValueError("Invalid Restic cache path")
             environment["XDG_CACHE_HOME"] = cache
         command = command_for(args.action, profile)
-        log_path = Path(profile["logs"][args.action])
-        if not log_path.is_absolute() or log_path.parent.resolve() != log_path.parent:
-            raise ValueError("Invalid log path")
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
-        with os.fdopen(os.open(log_path, flags, 0o600), "a") as log:
-            if not stat.S_ISREG(os.fstat(log.fileno()).st_mode):
-                raise ValueError("Invalid log target")
+        with open_log(profile["logs"][args.action]) as log:
             log.write(
                 f"{datetime.datetime.now(datetime.UTC).isoformat()} {args.action} start\n"
             )

@@ -59,12 +59,12 @@ else
 		--subnet="$DOCKER_SUBNET4" \
 		--gateway="$DOCKER_GATEWAY4" \
 		--ip-range="$DOCKER_RANGE4" \
-		--aux-address="host=${HOST_ADDR4%/*}" \
+		--aux-address="host4=${HOST_ADDR4%/*}" \
 		--ipv6 \
 		--subnet="$DOCKER_SUBNET6" \
 		--gateway="$DOCKER_GATEWAY6" \
 		--ip-range="$DOCKER_RANGE6" \
-		--aux-address="host=${HOST_ADDR6%/*}" \
+		--aux-address="host6=${HOST_ADDR6%/*}" \
 		--opt parent="$PARENT" \
 		"$DOCKER_NET"
 fi

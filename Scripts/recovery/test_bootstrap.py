@@ -1,5 +1,6 @@
 """Offline recovery bootstrap and Restic adapter tests."""
 
+import copy
 import os
 import tempfile
 import unittest
@@ -246,6 +247,89 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(calls, ["platform", "platform", "storage"])
             with self.assertRaisesRegex(bootstrap.Blocked, "JOURNAL_MISMATCH"):
                 bootstrap.resume(journal, "changed", [])
+
+
+class InstallationIdentityTests(unittest.TestCase):
+    """Resolving approval blockers must not invalidate an unchanged installation."""
+
+    def setUp(self):
+        self.source = "a" * 40
+        self.manifest = {
+            "role": "hc",
+            "version": "10",
+            "blocking_issues": ["Independent recovery evidence pending"],
+            "control_plane": ["periphery.service"],
+            "units": [],
+            "files": [],
+        }
+        self.target = {"hostname": "recovery-test", "machine_id": "b" * 32}
+        self.files = [(Path("/etc/recovery/config"), b"approved", 0o600, 0, 0)]
+
+    def identity(self, **changes):
+        """Use the production identity builder with optional changed inputs."""
+        inputs = {
+            "source_revision": self.source,
+            "manifest": self.manifest,
+            "target": self.target,
+            "files": self.files,
+        }
+        return bootstrap.installation_identity(**(inputs | changes))
+
+    def test_resolved_blockers_allow_the_installed_journal_to_activate(self):
+        """The documented install, resolve evidence, activate transition can resume."""
+        calls = []
+        actions = [
+            (stage, lambda name=stage: calls.append(name)) for stage in bootstrap.STAGES
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            journal = Path(root) / "stages.json"
+            bootstrap.resume(journal, self.identity(), actions[:4])
+            resolved = copy.deepcopy(self.manifest)
+            resolved["blocking_issues"] = []
+            completed = bootstrap.resume(
+                journal, self.identity(manifest=resolved), actions
+            )
+            self.assertEqual(completed, list(bootstrap.STAGES))
+            self.assertEqual(calls, list(bootstrap.STAGES[:4]) + list(bootstrap.STAGES))
+            self.assertTrue(self.manifest["blocking_issues"])
+
+    def test_other_installation_inputs_still_block_journal_reuse(self):
+        """Source, target, file bytes/metadata and other profile settings stay pinned."""
+        changes = [
+            {"source_revision": "c" * 40},
+            {"target": {**self.target, "machine_id": "d" * 32}},
+            {"manifest": {**self.manifest, "version": "11"}},
+            {"files": [(Path("/etc/recovery/other"), b"approved", 0o600, 0, 0)]},
+            {"files": [(self.files[0][0], b"modified", 0o600, 0, 0)]},
+            {"files": [(self.files[0][0], b"approved", 0o640, 0, 0)]},
+            {"files": [(self.files[0][0], b"approved", 0o600, 1000, 0)]},
+            {"files": [(self.files[0][0], b"approved", 0o600, 0, 1000)]},
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            journal = Path(root) / "stages.json"
+            bootstrap.resume(journal, self.identity(), [("platform", lambda: None)])
+            before = journal.read_bytes()
+            for change in changes:
+                with self.subTest(field=next(iter(change))), self.assertRaisesRegex(
+                    bootstrap.Blocked, "JOURNAL_MISMATCH"
+                ):
+                    bootstrap.resume(journal, self.identity(**change), [])
+                self.assertEqual(journal.read_bytes(), before)
+
+    def test_activation_still_requires_resolved_blockers_and_passing_coverage(self):
+        """Ignoring advisory text in the journal does not bypass either start gate."""
+        with patch.object(bootstrap, "evaluate") as evaluate, self.assertRaisesRegex(
+            bootstrap.Blocked, "RECOVERY_COVERAGE_REQUIRED"
+        ):
+            bootstrap.check_activation(
+                self.manifest, self.target, "inventory", "policy"
+            )
+        evaluate.assert_not_called()
+        resolved = {**self.manifest, "blocking_issues": []}
+        with patch.object(bootstrap, "read_json", return_value={}), patch.object(
+            bootstrap, "evaluate", return_value={"ready": False}
+        ), self.assertRaisesRegex(bootstrap.Blocked, "RECOVERY_COVERAGE_BLOCKED"):
+            bootstrap.check_activation(resolved, self.target, "inventory", "policy")
 
 
 class ResticTests(unittest.TestCase):
