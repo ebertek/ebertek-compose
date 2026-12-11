@@ -506,7 +506,7 @@ services:
         ]
       timeout: 5s
     hostname: prometheus
-    image: "docker.io/prom/prometheus:v3.16.0"
+    image: "docker.io/prom/prometheus:v3.17.0"
     labels:
       traefik.enable: "true"
       traefik.http.routers.prometheus.entrypoints: "websecure"
