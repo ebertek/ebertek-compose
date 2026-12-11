@@ -88,7 +88,8 @@ def guidance_updates(codex_home: Path, operations_guide: Path) -> list:
     for filename in ("AGENTS.md", "AGENTS.override.md"):
         path = (codex_home / filename).resolve()
         exists = path.exists()
-        original = path.read_bytes().decode("utf-8") if exists else ""
+        original_bytes = path.read_bytes() if exists else None
+        original = original_bytes.decode("utf-8") if original_bytes is not None else ""
         if filename == "AGENTS.override.md" and not original.strip():
             continue
         newline = "\r\n" if "\r\n" in original else "\n"
@@ -117,7 +118,7 @@ def guidance_updates(codex_home: Path, operations_guide: Path) -> list:
                 f"Unmatched or repeated Ygg guidance markers in {filename}"
             )
         mode = stat.S_IMODE(path.stat().st_mode) if exists else 0o600
-        updates.append((path, updated.encode("utf-8"), mode))
+        updates.append((path, original_bytes, updated.encode("utf-8"), mode))
     return updates
 
 
@@ -306,7 +307,14 @@ async def install(codex_home: Path, tokens: dict[str, str] | None) -> bool:
                 {"edits": edits, "expectedVersion": user_layer["version"]},
             )
             changed = True
-    for path, contents, mode in guidance:
+    for path, original, contents, mode in guidance:
+        current = path.read_bytes() if path.exists() else None
+        if current == contents:
+            continue
+        if current != original or (
+            current is not None and stat.S_IMODE(path.stat().st_mode) != mode
+        ):
+            raise ValueError(f"{path.name} changed during setup; rerun to reconcile it")
         changed |= write_if_changed(path, contents, mode)
     return changed
 
