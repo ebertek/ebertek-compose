@@ -1,12 +1,15 @@
 """Publish Docker cgroup v2 memory diagnostics through node_exporter textfiles."""
 
-# The hyphenated filename is part of the deployed systemd collector interface.
+# The hyphenated filename is part of the deployed collector interface.
 # pylint: disable=invalid-name
 
 import argparse
+import math
 import os
 import re
+import signal
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -110,19 +113,64 @@ def publish(output, data):
             temporary.unlink(missing_ok=True)
 
 
+def check_fresh(output, max_age):
+    """Check successful collection time without modifying the snapshot."""
+    prefix = "ygg_cgroup_memory_collected_timestamp_seconds "
+    timestamps = [
+        float(line.removeprefix(prefix))
+        for line in output.read_text(encoding="utf-8").splitlines()
+        if line.startswith(prefix)
+    ]
+    if len(timestamps) != 1:
+        raise ValueError("exactly one collection timestamp is required")
+    age = time.time() - timestamps[0]
+    if not math.isfinite(age) or age < -5 or age >= max_age:
+        raise ValueError("collection timestamp is stale or invalid")
+
+
+def collect(root, output, interval):
+    """Publish immediately, then wait interruptibly between container runs."""
+    stopped = threading.Event()
+
+    def stop(_signum, _frame):
+        stopped.set()
+
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+    while not stopped.is_set():
+        # A failed run exits nonzero for Docker's restart policy. Never refresh
+        # the previous success timestamp after a read or publication failure.
+        publish(output, sample(root, time.time()))
+        if interval == 0 or stopped.wait(interval):
+            break
+
+
 def main():
-    """Collect and publish once; systemd provides scheduling."""
+    """Collect once, run continuously, or check a container's saved snapshot."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-fresh", action="store_true")
+    parser.add_argument("--interval", type=float, default=0)
+    parser.add_argument("--max-age", type=float, default=180)
     parser.add_argument("--root", type=Path, default=Path("/sys/fs/cgroup"))
     parser.add_argument(
         "--output", type=Path, default=Path("/volume2/docker/ygg_cgroup_memory.prom")
     )
     args = parser.parse_args()
+    if not math.isfinite(args.interval) or args.interval < 0:
+        parser.error("interval must be finite and nonnegative")
+    if not math.isfinite(args.max_age) or args.max_age <= 0:
+        parser.error("max-age must be finite and positive")
+    if args.check_fresh:
+        try:
+            check_fresh(args.output, args.max_age)
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"Collector health check failed: {error}\n")
+        return
     if not (args.root / "cgroup.controllers").is_file():
         parser.error("cgroup v2 is required")
     if not (args.root / "system.slice").is_dir():
         parser.error("systemd Docker cgroup layout is required")
-    publish(args.output, sample(args.root, time.time()))
+    collect(args.root, args.output, args.interval)
 
 
 if __name__ == "__main__":

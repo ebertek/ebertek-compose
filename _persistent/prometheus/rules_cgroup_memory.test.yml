@@ -5,7 +5,7 @@ rule_files:
 evaluation_interval: 30s
 
 tests:
-  # Sustained contention; allow the full rate window and hold duration.
+  # A still-running legacy timer cannot hide a missing Compose collector.
   - interval: 30s
     input_series:
       - series: 'up{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
@@ -14,15 +14,46 @@ tests:
         values: "0+30x100"
       - series: 'container_memory_working_set_bytes{job="integrations/docker",instance="pleiades:38080",namespace="test",service_name="example",name="example",image="example",id="/system.slice/docker-abc.scope"}'
         values: "2500+0x100"
-      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
-        values: "0+1.5x100"
       - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
         values: "0+600x100"
-      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: YggCgroupMemoryTelemetryMissing
+        exp_alerts:
+          - exp_labels:
+              instance: "pleiades:38080"
+              job: "integrations/node_exporter"
+              namespace: "pleiades"
+              severity: "warning"
+            exp_annotations:
+              description: "Check the cgroup-memory container and its dedicated Alloy textfile collection."
+              summary: "Cgroup memory telemetry stale or missing on pleiades:38080"
+    promql_expr_test:
+      - expr: ygg:cgroup_memory_collector_fresh
+        eval_time: 11m
+        exp_samples: []
+      - expr: ygg:container_memory_events:rate5m
+        eval_time: 11m
+        exp_samples: []
+
+  # Sustained contention; allow the full rate window and hold duration.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+        values: "1+0x100"
+      - series: 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080"}'
+        values: "0+30x100"
+      - series: 'container_memory_working_set_bytes{job="integrations/docker",instance="pleiades:38080",namespace="test",service_name="example",name="example",image="example",id="/system.slice/docker-abc.scope"}'
+        values: "2500+0x100"
+      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
+        values: "0+1.5x100"
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
+        values: "0+600x100"
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
         values: "0+90x100"
-      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_unreclaimable"}'
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_unreclaimable"}'
         values: "629145600+0x100"
-      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_reclaimable"}'
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_reclaimable"}'
         values: "2147483648+0x100"
       - series: 'node_vmstat_pswpin{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
         values: "0+6000x100"
@@ -137,19 +168,19 @@ tests:
     input_series:
       - series: 'up{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
         values: "1+0x100"
-      - series: 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+      - series: 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080"}'
         values: "0+30x100"
       - series: 'container_memory_working_set_bytes{job="integrations/docker",instance="pleiades:38080",namespace="test",service_name="example",name="example",image="example",id="/system.slice/docker-abc.scope"}'
         values: "2500+0x100"
-      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
+      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
         values: "0+0x100"
-      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
         values: "500000+0x100"
-      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
         values: "90000+0x100"
-      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_unreclaimable"}'
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_unreclaimable"}'
         values: "1048576+0x100"
-      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_reclaimable"}'
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_reclaimable"}'
         values: "2147483648+0x100"
       - series: 'node_vmstat_pswpin{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
         values: "0+6000x100"
@@ -185,19 +216,19 @@ tests:
     input_series:
       - series: 'up{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
         values: "1+0x100"
-      - series: 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+      - series: 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080"}'
         values: "0+0x100"
       - series: 'container_memory_working_set_bytes{job="integrations/docker",instance="pleiades:38080",namespace="test",service_name="example",name="example",image="example",id="/system.slice/docker-abc.scope"}'
         values: "2500+0x100"
-      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
+      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
         values: "0+1.5x100"
-      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
         values: "0+600x100"
-      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
         values: "0+90x100"
-      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_unreclaimable"}'
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_unreclaimable"}'
         values: "629145600+0x100"
-      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_reclaimable"}'
+      - series: 'ygg_cgroup_memory_slab_bytes{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",kind="slab_reclaimable"}'
         values: "2147483648+0x100"
       - series: 'node_vmstat_pswpin{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
         values: "0+0x100"
@@ -230,7 +261,7 @@ tests:
               namespace: "pleiades"
               severity: "warning"
             exp_annotations:
-              description: "Check the host ygg-cgroup-memory timer and node exporter textfile collection."
+              description: "Check the cgroup-memory container and its dedicated Alloy textfile collection."
               summary: "Cgroup memory telemetry stale or missing on pleiades:38080"
       - eval_time: 40m
         alertname: YggContainerCgroupMemoryMissing
@@ -241,15 +272,15 @@ tests:
     input_series:
       - series: 'up{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
         values: "1+0x100"
-      - series: 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
+      - series: 'ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080"}'
         values: "0+30x100"
       - series: 'container_memory_working_set_bytes{job="integrations/docker",instance="pleiades:38080",namespace="test",service_name="example",name="example",image="example",id="/system.slice/docker-abc.scope"}'
         values: "2500+0x100"
-      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
+      - series: 'ygg_cgroup_memory_pressure_seconds_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",scope="full"}'
         values: "0+0x100"
-      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="max"}'
         values: "0+0x100"
-      - series: 'ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
+      - series: 'ygg_cgroup_memory_events_total{job="integrations/cgroup_memory",namespace="pleiades",instance="pleiades:38080",id="/system.slice/docker-abc.scope",event="sock_throttled"}'
         values: "0+0x100"
       - series: 'node_vmstat_pswpin{job="integrations/node_exporter",namespace="pleiades",instance="pleiades:38080"}'
         values: "0+0x100"

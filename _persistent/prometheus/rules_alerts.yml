@@ -263,11 +263,11 @@ groups:
 
   - name: ygg_cgroup_memory
     rules:
-      # The host textfile collector publishes exact cgroup v2 counters.
+      # The Compose collector publishes exact host cgroup v2 counters.
       # Never evaluate stale textfile data after a failed collector run.
       - record: ygg:cgroup_memory_collector_fresh
         expr: >-
-          ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/node_exporter",namespace="pleiades"} > time() - 180
+          ygg_cgroup_memory_collected_timestamp_seconds{job="integrations/cgroup_memory",namespace="pleiades"} > time() - 180
 
       # cAdvisor supplies stable Compose labels; retain the cgroup ID until
       # after rate calculation to handle container replacement and resets.
@@ -280,7 +280,7 @@ groups:
       - record: ygg:container_memory_events:rate5m
         expr: >-
           max by (instance, namespace, service_name, name, event) (
-            max by (instance, id, event) (rate(ygg_cgroup_memory_events_total{job="integrations/node_exporter",namespace="pleiades"}[5m]))
+            max by (instance, id, event) (rate(ygg_cgroup_memory_events_total{job="integrations/cgroup_memory",namespace="pleiades"}[5m]))
             * on (instance, id) group_left (namespace, service_name, name)
               ygg:container_memory_identity
           )
@@ -289,7 +289,7 @@ groups:
       - record: ygg:container_memory_pressure:percent5m
         expr: >-
           max by (instance, namespace, service_name, name, scope) (
-            max by (instance, id, scope) (100 * rate(ygg_cgroup_memory_pressure_seconds_total{job="integrations/node_exporter",namespace="pleiades"}[5m]))
+            max by (instance, id, scope) (100 * rate(ygg_cgroup_memory_pressure_seconds_total{job="integrations/cgroup_memory",namespace="pleiades"}[5m]))
             * on (instance, id) group_left (namespace, service_name, name)
               ygg:container_memory_identity
           )
@@ -298,7 +298,7 @@ groups:
       - record: ygg:container_memory_slab_bytes
         expr: >-
           max by (instance, namespace, service_name, name, kind) (
-            max by (instance, id, kind) (ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades"})
+            max by (instance, id, kind) (ygg_cgroup_memory_slab_bytes{job="integrations/cgroup_memory",namespace="pleiades"})
             * on (instance, id) group_left (namespace, service_name, name)
               ygg:container_memory_identity
           )
@@ -313,12 +313,12 @@ groups:
           severity: warning
         annotations:
           summary: "Cgroup memory telemetry stale or missing on {{ $labels.instance }}"
-          description: "Check the host ygg-cgroup-memory timer and node exporter textfile collection."
+          description: "Check the cgroup-memory container and its dedicated Alloy textfile collection."
 
       - alert: YggContainerCgroupMemoryMissing
         expr: >-
           (ygg:container_memory_identity and on (instance) ygg:cgroup_memory_collector_fresh)
-          unless on (instance, id) ygg_cgroup_memory_slab_bytes{job="integrations/node_exporter",namespace="pleiades"}
+          unless on (instance, id) ygg_cgroup_memory_slab_bytes{job="integrations/cgroup_memory",namespace="pleiades"}
         for: 10m
         labels:
           severity: warning

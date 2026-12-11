@@ -179,6 +179,34 @@ Some Compose checks require environment variables or external files; don't
 invent them when absent. Offline unit tests do **not** replace a GET-only
 production preflight or an explicitly approved live write test.
 
+## Recovery completeness
+
+Pleiades and hc must be recoverable after complete loss of their local disks
+with very few operator interactions. Follow [the recovery contract](recovery/README.md).
+
+- Keep nonsecret implementation and configuration in this repository and sensitive
+  configuration in `ebertek-compose-secrets`. The merged `ygg-compose` remains a
+  deployment artifact. Application databases and mutable data require independent,
+  versioned, encrypted backups; putting Compose in Git does not preserve that data.
+- A new service, timer, host prerequisite, persistent mount, secret, or generated
+  credential must have a declared provisioning and recovery path. Do not introduce
+  an undocumented manual installation step after deployment.
+- Include necessary host configuration and boot dependencies in repeatable host
+  provisioning. Preserve justified mount, networking, and recovery independence;
+  replacing every use of systemd is not itself the recovery objective.
+- Inventory actual running and stopped workloads, host services, bind mounts,
+  named volumes, image identities, and backup dependencies. Treat source-only
+  inventories as candidates until reconciled with the host.
+- Keep runtime inventories, recovery evidence, private configuration, and sensitive
+  diagnostics in the private repository or protected backup storage. Public reports
+  contain sanitized outcomes and references, never private file contents.
+- An unknown data source, untested restore, or recovery credential available only
+  on the failed machines is an open recovery blocker. Do not label a host recovered
+  or recoverable solely because a deployment, backup command, or CI job succeeded.
+- Recovery must be executable while Komodo is unavailable. Rehearsals use isolated
+  storage and networking, and establish recovery of application data as well as
+  container startup.
+
 ## Completion and handoff
 
 - Report source paths changed, rationale, security/runtime implications,

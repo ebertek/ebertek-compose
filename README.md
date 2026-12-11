@@ -208,6 +208,14 @@ it for deployment. Verify the HTTPS scraper and proxy after recreation.
 - **60-rclone**: Update the installed [rclone](https://rclone.org) binary to the latest stable release.
 - **70-youtube**: Update [yt-dlp](https://github.com/yt-dlp/yt-dlp) and install/update PhantomJS for tinyMediaManager.
 
+## Recovery
+
+Pleiades and hc must be recoverable after complete host loss with very few
+operator interactions. [The recovery contract](recovery/README.md) defines source
+ownership, metadata inventory, coverage checks and the remaining implementation
+and restore-rehearsal gates. Source declarations alone do not establish that
+application data, host configuration or recovery credentials are recoverable.
+
 ## Requirements
 
 - Linux host with Docker Engine and Docker Compose.

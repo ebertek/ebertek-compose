@@ -1,9 +1,11 @@
 """Exercise the cgroup collector against synthetic kernel files."""
 
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -35,17 +37,22 @@ class CollectorTest(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def collect(self, check=True):
-        """Invoke the same CLI used by the systemd unit."""
+    def command(self, *arguments):
+        """Build the collector CLI against an isolated synthetic hierarchy."""
+        return [
+            sys.executable,
+            str(COLLECTOR),
+            "--root",
+            str(self.root),
+            "--output",
+            str(self.output),
+            *arguments,
+        ]
+
+    def collect(self, *arguments, check=True):
+        """Invoke the same CLI used by the container."""
         return subprocess.run(
-            [
-                sys.executable,
-                str(COLLECTOR),
-                "--root",
-                str(self.root),
-                "--output",
-                str(self.output),
-            ],
+            self.command(*arguments),
             check=check,
             capture_output=True,
             text=True,
@@ -95,6 +102,68 @@ class CollectorTest(unittest.TestCase):
         self.scope.rmdir()
         self.collect()
         self.assertNotIn('id="/system.slice/', self.output.read_text(encoding="utf-8"))
+
+    def wait_for_snapshot(self):
+        """Bound the wait for the real subprocess's first atomic publication."""
+        deadline = time.monotonic() + 3
+        while not self.output.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(self.output.exists(), "collector did not publish")
+
+    def test_continuous_collection_stops_without_waiting_for_interval(self):
+        """SIGTERM interrupts the long wait and leaves a complete snapshot."""
+        with subprocess.Popen(self.command("--interval", "60")) as process:
+            self.wait_for_snapshot()
+            previous = self.output.read_bytes()
+            process.send_signal(signal.SIGTERM)
+            self.assertEqual(process.wait(timeout=3), 0)
+            self.assertEqual(self.output.read_bytes(), previous)
+
+    def test_continuous_failure_preserves_snapshot_and_exits(self):
+        """Docker can restart a failed loop; stale data cannot become fresh."""
+        with subprocess.Popen(
+            self.command("--interval", "0.1"), stderr=subprocess.PIPE
+        ) as process:
+            self.wait_for_snapshot()
+            previous = self.output.read_bytes()
+            (self.scope / "memory.stat").unlink()
+            process.communicate(timeout=3)
+            self.assertNotEqual(process.returncode, 0)
+            self.assertEqual(self.output.read_bytes(), previous)
+
+    def test_freshness_check_does_not_collect_or_modify(self):
+        """Health checks only inspect the successful timestamp."""
+        self.collect()
+        previous = self.output.read_bytes()
+        (self.scope / "memory.stat").unlink()
+        self.collect("--check-fresh")
+        self.assertEqual(self.output.read_bytes(), previous)
+
+    def test_freshness_rejects_missing_stale_invalid_and_duplicate_timestamp(self):
+        """A running process or existing file alone is insufficient health."""
+        result = self.collect("--check-fresh", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        for value in ("0", "NaN", "inf", str(time.time() + 60)):
+            with self.subTest(value=value):
+                self.output.write_text(
+                    f"ygg_cgroup_memory_collected_timestamp_seconds {value}\n",
+                    encoding="utf-8",
+                )
+                self.assertNotEqual(
+                    self.collect("--check-fresh", check=False).returncode, 0
+                )
+        self.collect()
+        self.output.write_bytes(self.output.read_bytes() * 2)
+        self.assertNotEqual(self.collect("--check-fresh", check=False).returncode, 0)
+
+    def test_invalid_intervals_fail_before_collection(self):
+        """Reject values that would busy-loop or defeat health checks."""
+        for value in ("-1", "NaN", "inf"):
+            with self.subTest(value=value):
+                self.assertNotEqual(
+                    self.collect("--interval", value, check=False).returncode, 0
+                )
+        self.assertFalse(self.output.exists())
 
 
 if __name__ == "__main__":

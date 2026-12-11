@@ -16,7 +16,7 @@
 
 set -Eeuo pipefail
 
-readonly BASE_DIR="/volume2/docker/komodo/periphery/repos/ygg-compose"
+readonly BASE_DIR="${YGG_COMPOSE_ROOT:-/volume2/docker/komodo/periphery/repos/ygg-compose}"
 
 readonly -a STACKS=(
 	"ygg-core"

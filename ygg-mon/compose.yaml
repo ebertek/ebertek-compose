@@ -11,6 +11,9 @@ networks:
 
 volumes:
   alertmanager-data: {}
+  cgroup-memory-metrics: {}
+
+x-cgroup-memory-image: &cgroup-memory-image "docker.io/library/python:3.15.3-alpine3.25@sha256:48c53a5a356e3f955049f568808a1497e3d2fed2db1f792b6525218e3bf7d8c7"
 
 x-common: &common
   dns_search:
@@ -93,6 +96,7 @@ services:
       ALLOY_HOST: "pleiades"
       LOKI_URL: "http://loki:3100/loki/api/v1/push"
       PROM_URL: "http://prometheus:9090/api/v1/write"
+      YGG_CGROUP_TEXTFILE_DIR: "/var/lib/ygg-cgroup-memory"
       YGG_OPTIONAL_TEXTFILE_DIR: "/rootfs/volume2/docker"
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -134,6 +138,102 @@ services:
       - "/var/log/journal:/var/log/journal:ro"
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
       - "../_persistent/loki:/etc/alloy:ro"
+      - "cgroup-memory-metrics:/var/lib/ygg-cgroup-memory:ro"
+
+  cgroup-memory:
+    <<: *common
+    cap_drop:
+      - ALL
+    cgroup: host
+    command:
+      - python3
+      - -I
+      - -B
+      - -u
+      - /opt/collectors/ygg-cgroup-memory.py
+      - --interval
+      - "30"
+      - --output
+      - /metrics/ygg_cgroup_memory.prom
+      - --root
+      - /host-cgroup
+    container_name: ygg-cgroup-memory
+    depends_on:
+      cgroup-memory-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: "64M"
+          pids: 16
+    healthcheck:
+      interval: 30s
+      retries: 3
+      start_period: 30s
+      test:
+        - CMD
+        - python3
+        - -I
+        - -B
+        - /opt/collectors/ygg-cgroup-memory.py
+        - --check-fresh
+        - --output
+        - /metrics/ygg_cgroup_memory.prom
+      timeout: 5s
+    image: *cgroup-memory-image
+    network_mode: none
+    pids_limit: 16
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 10s
+    user: "65534:65534"
+    volumes:
+      - bind:
+          create_host_path: false
+        read_only: true
+        source: /sys/fs/cgroup
+        target: /host-cgroup
+        type: bind
+      - bind:
+          create_host_path: false
+        read_only: true
+        source: ../Scripts/monitoring
+        target: /opt/collectors
+        type: bind
+      - "cgroup-memory-metrics:/metrics"
+
+  # This one-shot only owns the dedicated metrics volume. No host files, code,
+  # cgroups, credentials or Docker socket are accessible to its root process.
+  cgroup-memory-init:
+    cap_add:
+      - CHOWN
+      - FOWNER
+    cap_drop:
+      - ALL
+    command:
+      - python3
+      - -I
+      - -B
+      - -c
+      - "import os; os.chmod('/metrics', 0o755); os.chown('/metrics', 65534, 65534)"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.1"
+          memory: "32M"
+          pids: 16
+    image: *cgroup-memory-image
+    network_mode: none
+    pids_limit: 16
+    read_only: true
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    user: "0:0"
+    volumes:
+      - "cgroup-memory-metrics:/metrics"
 
   grafana:
     <<: *common
