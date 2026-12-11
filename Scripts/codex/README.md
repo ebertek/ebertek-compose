@@ -30,8 +30,23 @@ existing scoped `codex` principal.
 
 ## Verify from Codex
 
-Start `codex --no-daemon` as `d` on Pleiades and list the servers with `/mcp`.
-Then make one read-only call per connection.
+Run the same installer with `--verify` as `d` on Pleiades. It checks the
+effective authentication settings, opens a fresh ephemeral Codex thread, and
+reports initialization, discovery and one read-only tool call per connection.
+
+```bash
+python3 Scripts/codex/setup-pleiades-mcp.py --verify /path/to/ebertek-compose-secrets
+```
+
+Explicit bearer configuration and cached OAuth grants can take precedence over
+the private header helpers. The installer stops on an explicit credential
+override. If the verifier reports a stale OAuth grant for a private listener,
+clear the affected entry with `codex mcp logout grafana` or
+`codex mcp logout yggflare` and verify again. Home Assistant uses its own OAuth
+grant.
+
+For an interactive check, start `codex --no-daemon` and use `/mcp` followed by
+these calls.
 
 - OpenAI Docs: search for `Codex MCP` with `search_openai_docs`.
 - Home Assistant: query loaded `mcp_server` config entries. On a fresh host

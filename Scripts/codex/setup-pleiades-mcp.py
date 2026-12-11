@@ -6,7 +6,9 @@ import json
 import os
 import re
 import tempfile
+from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 
 URL_ONLY_SERVERS = {
     "homeassistant": "https://hass.ebi.nu/api/mcp",
@@ -17,6 +19,15 @@ PRIVATE_ENDPOINTS = {
     "yggflare": "http://127.0.0.1:8788/mcp",
 }
 GRAFANA_HOST = "localhost:8000"
+READ_ONLY_PROBES = {
+    "openaiDeveloperDocs": ("search_openai_docs", {"query": "Codex MCP", "limit": 1}),
+    "homeassistant": (
+        "config__get_config_entries",
+        {"domain": ["mcp_server"], "status": "loaded"},
+    ),
+    "grafana": ("list_datasources", {}),
+    "yggflare": ("get_yggflare_health", {}),
+}
 
 
 def load_tokens(secrets: Path) -> dict[str, str]:
@@ -74,6 +85,22 @@ def prepare_servers(servers: dict, auth_dir: Path) -> dict:
     return updated
 
 
+def check_private_auth(servers: dict) -> None:
+    for name in PRIVATE_ENDPOINTS:
+        entry = servers.get(name, {})
+        if entry and entry.get("url") != PRIVATE_ENDPOINTS[name]:
+            raise ValueError(f"Review the effective {name} endpoint before setup")
+        headers = entry.get("http_headers", {}) | entry.get("env_http_headers", {})
+        if (
+            entry.get("bearer_token_env_var")
+            or entry.get("auth")
+            or any(header.lower() == "authorization" for header in headers)
+        ):
+            raise ValueError(
+                f"Explicit authentication would override the {name} helper"
+            )
+
+
 async def send(process, request: dict) -> None:
     process.stdin.write((json.dumps(request) + "\n").encode())
     await process.stdin.drain()
@@ -86,13 +113,19 @@ async def rpc(process, request_id: int, method: str, params: dict) -> dict:
         if response.get("id") == request_id:
             if "error" in response:
                 error = response["error"]
-                code = (error.get("data") or {}).get("config_write_error_code")
+                data = error.get("data")
+                code = (
+                    data.get("config_write_error_code")
+                    if isinstance(data, dict)
+                    else None
+                )
                 raise ValueError(f"Codex {method} failed ({code or error['code']})")
             return response["result"]
     raise ValueError(f"Codex app server stopped during {method}")
 
 
-async def install(codex_home: Path, tokens: dict[str, str]) -> None:
+@asynccontextmanager
+async def codex_app_server(codex_home: Path):
     process = await asyncio.create_subprocess_exec(
         "codex",
         "app-server",
@@ -112,7 +145,20 @@ async def install(codex_home: Path, tokens: dict[str, str]) -> None:
             {"clientInfo": {"name": "pleiades-mcp-setup", "version": "1.0"}},
         )
         await send(process, {"method": "initialized"})
+        yield process
+    finally:
+        process.stdin.close()
+        try:
+            await asyncio.wait_for(process.wait(), timeout=5)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+
+
+async def install(codex_home: Path, tokens: dict[str, str]) -> None:
+    async with codex_app_server(codex_home) as process:
         config = await rpc(process, 2, "config/read", {"includeLayers": True})
+        check_private_auth(config["config"].get("mcp_servers", {}))
         user_layer = next(
             layer for layer in config["layers"] if layer["name"]["type"] == "user"
         )
@@ -151,18 +197,98 @@ async def install(codex_home: Path, tokens: dict[str, str]) -> None:
                 "config/batchWrite",
                 {"edits": edits, "expectedVersion": user_layer["version"]},
             )
-    finally:
-        process.stdin.close()
-        try:
-            await asyncio.wait_for(process.wait(), timeout=5)
-        except TimeoutError:
-            process.kill()
-            await process.wait()
+
+
+async def discover(process, request_id, thread, name) -> dict:
+    deadline = monotonic() + 30
+    while True:
+        snapshot = await rpc(
+            process,
+            request_id,
+            "mcpServerStatus/list",
+            {"threadId": thread, "serverName": name, "detail": "toolsAndAuthOnly"},
+        )
+        row = next((entry for entry in snapshot["data"] if entry["name"] == name), {})
+        state = row.get("runtimeStatus")
+        if state not in {"notStarted", "starting"} or monotonic() >= deadline:
+            return row
+        await asyncio.sleep(1)
+
+
+async def verify(codex_home: Path, tokens: dict[str, str]) -> bool:
+    expected_urls = URL_ONLY_SERVERS | PRIVATE_ENDPOINTS
+    passed = True
+    async with codex_app_server(codex_home) as process:
+        config = await rpc(process, 2, "config/read", {"includeLayers": False})
+        servers = config["config"].get("mcp_servers", {})
+        check_private_auth(servers)
+        for name, token in tokens.items():
+            helper = codex_home / "mcp-auth" / f"{name}-caller"
+            current = servers.get(name, {})
+            if current.get("http_headers_helper") != str(helper):
+                raise ValueError(f"Unexpected effective {name} header helper")
+            headers = json.loads(helper.with_suffix(".json").read_bytes())
+            if headers != {"Authorization": f"Bearer {token}"}:
+                raise ValueError(
+                    f"Installed {name} credential differs from the private source"
+                )
+        if servers["grafana"].get("http_headers", {}).get("Host") != GRAFANA_HOST:
+            raise ValueError("Grafana is missing its expected static Host header")
+        started = await rpc(process, 3, "thread/start", {"ephemeral": True})
+        thread = started["thread"]["id"]
+        for index, (name, (tool, arguments)) in enumerate(READ_ONLY_PROBES.items()):
+            request_id = 4 + 2 * index
+            try:
+                row = await discover(process, request_id, thread, name)
+                if row.get("httpUrl") != expected_urls[name]:
+                    raise ValueError("expected endpoint is missing from this session")
+                if name in PRIVATE_ENDPOINTS and row.get("authStatus") in {
+                    "bearerToken",
+                    "oAuth",
+                    "notLoggedIn",
+                }:
+                    raise ValueError("another credential is configured or cached")
+                if (
+                    row.get("runtimeStatus") != "connected"
+                    or row.get("serverCapabilities") is None
+                ):
+                    state = row.get("runtimeStatus") or "unavailable"
+                    raise ValueError(f"initialization state is {state}")
+                tools = row.get("tools", {})
+                if tool not in tools:
+                    raise ValueError(f"initialized, but did not discover {tool}")
+                result = await rpc(
+                    process,
+                    request_id + 1,
+                    "mcpServer/tool/call",
+                    {
+                        "threadId": thread,
+                        "server": name,
+                        "tool": tool,
+                        "arguments": arguments,
+                    },
+                )
+                if result.get("isError") or not (
+                    result.get("content") or result.get("structuredContent")
+                ):
+                    raise ValueError(
+                        f"initialized and discovered {len(tools)} tools, but {tool} failed"
+                    )
+                print(
+                    f"{name}: initialized, {len(tools)} tools discovered, {tool} succeeded"
+                )
+            except (ValueError, TimeoutError) as error:
+                print(f"{name}: {error or 'Codex request timed out'}")
+                passed = False
+    return passed
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("secrets_checkout", type=Path)
+    parser.add_argument(
+        "--verify", action="store_true", help="Test the installed connections"
+    )
     args = parser.parse_args()
     os.umask(0o077)
     codex_home = Path(
@@ -173,9 +299,12 @@ def main() -> None:
         codex_home.mkdir(parents=True, exist_ok=True)
         if not os.access(codex_home, os.W_OK):
             raise PermissionError(f"Codex home is read-only: {codex_home}")
+        if args.verify:
+            raise SystemExit(0 if asyncio.run(verify(codex_home, tokens)) else 1)
         asyncio.run(install(codex_home, tokens))
     except (OSError, ValueError, TimeoutError) as error:
-        raise SystemExit(f"Pleiades MCP setup failed: {error}") from None
+        operation = "verification" if args.verify else "setup"
+        raise SystemExit(f"Pleiades MCP {operation} failed: {error}") from None
     print("Pleiades MCP client configuration ready. Verify in a new Codex session.")
 
 
