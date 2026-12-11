@@ -84,6 +84,17 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def file_stamp(metadata):
+    """Identify a file and its version for before-and-after checks."""
+    return (
+        metadata.st_dev,
+        metadata.st_ino,
+        metadata.st_size,
+        metadata.st_mtime_ns,
+        metadata.st_ctime_ns,
+    )
+
+
 def checked_path(value, absolute):
     """Accept an unambiguous canonical path spelling."""
     path = Path(value)

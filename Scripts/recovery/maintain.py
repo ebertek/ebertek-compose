@@ -19,6 +19,7 @@ from bootstrap import (
     Blocked,
     account_plan,
     checked_path,
+    file_stamp,
     read_json,
     report_blocker,
     require,
@@ -215,17 +216,6 @@ def account_status(row):
             result["action"] = "create-account"
         return result
     return item("accounts", name, "matched")
-
-
-def file_stamp(metadata):
-    """Capture identity and version information needed for a guarded replace."""
-    return [
-        metadata.st_dev,
-        metadata.st_ino,
-        metadata.st_size,
-        metadata.st_mtime_ns,
-        metadata.st_ctime_ns,
-    ]
 
 
 def observed_file(path):
