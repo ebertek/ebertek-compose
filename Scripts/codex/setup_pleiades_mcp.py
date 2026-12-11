@@ -1,10 +1,11 @@
-"""Install the Pleiades MCP client entries into the local Codex user config."""
+"""Install the Pleiades Codex workflow and MCP client configuration."""
 
 import argparse
 import asyncio
 import json
 import os
 import re
+import stat
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,6 +20,24 @@ PRIVATE_ENDPOINTS = {
     "yggflare": "http://127.0.0.1:8788/mcp",
 }
 GRAFANA_HOST = "localhost:8000"
+GUIDANCE_START = "<!-- BEGIN ygg-ops Codex guidance -->"
+GUIDANCE_END = "<!-- END ygg-ops Codex guidance -->"
+GUIDANCE = """For tasks concerning ebertek-compose, ebertek-compose-secrets, ygg-compose,
+ygg-ops, or their deployments, monitoring, recovery, configuration, or
+maintenance, follow this workflow regardless of the starting directory.
+
+- Before substantive work, read `{operations_guide}` and the relevant
+  runbooks and dated evidence. Also follow the instructions in the repository
+  being changed. Verify current source and runtime evidence before drawing
+  conclusions from older reports.
+- Before completion, reconcile verified outcomes, decisions, remaining
+  operational work, and source PRs into ygg-ops. Update the relevant existing
+  documentation or add a dated report when warranted. If it already covers
+  the outcome, report that it is current. Distinguish implemented, merged,
+  deployed, and observed states.
+- Keep confidential configuration and raw sensitive evidence in their
+  appropriate private locations. Never copy the private knowledge base or
+  secrets-repository contents into public source."""
 READ_ONLY_PROBES = {
     "openaiDeveloperDocs": ("search_openai_docs", {"query": "Codex MCP", "limit": 1}),
     "homeassistant": (
@@ -46,11 +65,15 @@ def load_tokens(secrets: Path) -> dict[str, str]:
     return tokens
 
 
-def write_private(path: Path, contents: str, mode: int) -> None:
-    """Replace a file atomically with the specified owner-only mode."""
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=path.parent, delete=False
-    ) as stream:
+def write_if_changed(path: Path, contents: bytes, mode: int) -> bool:
+    """Atomically update a file only when its content or mode differs."""
+    if (
+        path.exists()
+        and path.read_bytes() == contents
+        and stat.S_IMODE(path.stat().st_mode) == mode
+    ):
+        return False
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
             stream.write(contents)
@@ -59,6 +82,68 @@ def write_private(path: Path, contents: str, mode: int) -> None:
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
+    return True
+
+
+def guidance_updates(codex_home: Path, operations_guide: Path) -> list:
+    """Prepare updates for the fallback guide and any nonempty override."""
+    updates = []
+    for filename in ("AGENTS.md", "AGENTS.override.md"):
+        path = (codex_home / filename).resolve()
+        exists = path.exists()
+        original_bytes = path.read_bytes() if exists else None
+        original = original_bytes.decode("utf-8") if original_bytes is not None else ""
+        if filename == "AGENTS.override.md" and not original.strip():
+            continue
+        newline = "\r\n" if "\r\n" in original else "\n"
+        block = "\n".join(
+            (
+                GUIDANCE_START,
+                GUIDANCE.format(operations_guide=operations_guide),
+                GUIDANCE_END,
+            )
+        ).replace("\n", newline)
+        start, end = original.find(GUIDANCE_START), original.find(GUIDANCE_END)
+        if start == end == -1:
+            separator = (
+                ""
+                if not original
+                else newline * (1 if original.endswith(newline) else 2)
+            )
+            updated = original + separator + block + newline
+        elif (
+            0 <= start < end
+            and original.count(GUIDANCE_START) == original.count(GUIDANCE_END) == 1
+        ):
+            updated = original[:start] + block + original[end + len(GUIDANCE_END) :]
+        else:
+            raise ValueError(
+                f"Unmatched or repeated Ygg guidance markers in {filename}"
+            )
+        mode = stat.S_IMODE(path.stat().st_mode) if exists else 0o600
+        updates.append((path, original_bytes, updated.encode("utf-8"), mode))
+    return updates
+
+
+def workflow_defaults(config: dict) -> dict:
+    """Use the session's configured permission format."""
+    legacy = any(
+        config.get(key) is not None
+        for key in ("sandbox_mode", "sandbox_workspace_write")
+    )
+    profile = config.get("default_permissions") is not None or (
+        bool(config.get("permissions")) and not legacy
+    )
+    if profile and legacy:
+        raise ValueError(
+            "Codex configuration mixes default_permissions with legacy sandbox settings"
+        )
+    if profile:
+        return {
+            "default_permissions": ":danger-full-access",
+            "approval_policy": "never",
+        }
+    return {"sandbox_mode": "danger-full-access", "approval_policy": "never"}
 
 
 def prepare_servers(servers: dict, auth_dir: Path) -> dict:
@@ -169,49 +254,106 @@ async def codex_app_server(codex_home: Path):
             await process.wait()
 
 
-async def install(codex_home: Path, tokens: dict[str, str]) -> None:
-    """Install private helpers and atomically update the Codex user config."""
+async def install(codex_home: Path, tokens: dict[str, str] | None) -> bool:
+    """Reconcile the workflow and, when requested, the MCP client entries."""
+    operations_guide = Path.home() / "GitHub/ygg-ops/AGENTS.md"
+    if not operations_guide.is_file():
+        raise ValueError(f"Missing operational guidance: {operations_guide}")
+    guidance = guidance_updates(codex_home, operations_guide)
+    changed = await configure_client(codex_home, tokens)
+    for path, original, contents, mode in guidance:
+        current = path.read_bytes() if path.exists() else None
+        if current == contents:
+            continue
+        if current != original or (
+            current is not None and stat.S_IMODE(path.stat().st_mode) != mode
+        ):
+            raise ValueError(f"{path.name} changed during setup; rerun to reconcile it")
+        changed |= write_if_changed(path, contents, mode)
+    return changed
+
+
+async def configure_client(codex_home: Path, tokens: dict[str, str] | None) -> bool:
+    """Apply version-checked edits through Codex's TOML config API."""
+    changed = False
     async with codex_app_server(codex_home) as process:
-        config = await rpc(process, 2, "config/read", {"includeLayers": True})
-        check_private_auth(config["config"].get("mcp_servers", {}))
+        config = await rpc(
+            process, 2, "config/read", {"includeLayers": True, "cwd": str(Path.home())}
+        )
         user_layer = next(
             layer for layer in config["layers"] if layer["name"]["type"] == "user"
         )
-        servers = user_layer["config"].get("mcp_servers", {})
-        auth_dir = codex_home / "mcp-auth"
-        updated = prepare_servers(servers, auth_dir)
-
-        auth_dir.mkdir(mode=0o700, exist_ok=True)
-        stat = auth_dir.stat()
-        if auth_dir.is_symlink() or stat.st_uid != os.getuid() or stat.st_mode & 0o077:
-            raise ValueError(
-                "Codex mcp-auth must be a private directory owned by this user"
-            )
-        for name, token in tokens.items():
-            path = auth_dir / f"{name}-caller"
-            write_private(
-                path.with_suffix(".json"),
-                json.dumps({"Authorization": f"Bearer {token}"}) + "\n",
-                0o600,
-            )
-            write_private(path, '#!/bin/sh\nexec cat -- "$0.json"\n', 0o700)
-
+        user_config = user_layer["config"]
+        defaults = workflow_defaults(config["config"])
+        requirements = await rpc(process, 3, "configRequirements/read", {})
+        requirements = requirements.get("requirements") or {}
+        check_managed_requirements(requirements)
         edits = [
-            {
-                "keyPath": f"mcp_servers.{name}",
-                "mergeStrategy": "replace",
-                "value": entry,
-            }
-            for name, entry in updated.items()
-            if entry != servers.get(name)
+            {"keyPath": key, "mergeStrategy": "replace", "value": value}
+            for key, value in defaults.items()
+            if user_config.get(key) != value
         ]
+        if tokens is not None:
+            check_private_auth(config["config"].get("mcp_servers", {}))
+            auth_dir = codex_home / "mcp-auth"
+            servers = user_config.get("mcp_servers", {})
+            updated = prepare_servers(servers, auth_dir)
+            changed = install_helpers(auth_dir, tokens)
+            edits.extend(
+                {
+                    "keyPath": f"mcp_servers.{name}",
+                    "mergeStrategy": "replace",
+                    "value": entry,
+                }
+                for name, entry in updated.items()
+                if entry != servers.get(name)
+            )
         if edits:
             await rpc(
                 process,
-                3,
+                4,
                 "config/batchWrite",
                 {"edits": edits, "expectedVersion": user_layer["version"]},
             )
+            changed = True
+    return changed
+
+
+def check_managed_requirements(requirements: dict) -> None:
+    """Respect any managed allowlists reported by Codex."""
+    for field, value in (
+        ("allowedApprovalPolicies", "never"),
+        ("allowedSandboxModes", "danger-full-access"),
+        ("allowedPermissionProfiles", ":danger-full-access"),
+    ):
+        allowed = requirements.get(field)
+        if isinstance(allowed, dict):
+            permitted = bool(allowed.get(value))
+        else:
+            permitted = allowed is None or value in allowed
+        if not permitted:
+            raise ValueError(f"Managed Codex requirements ({field}) exclude {value}")
+
+
+def install_helpers(auth_dir: Path, tokens: dict[str, str]) -> bool:
+    """Reconcile the private caller helpers without rewriting matching files."""
+    auth_dir.mkdir(mode=0o700, exist_ok=True)
+    metadata = auth_dir.stat()
+    if (
+        auth_dir.is_symlink()
+        or metadata.st_uid != os.getuid()
+        or metadata.st_mode & 0o077
+    ):
+        raise ValueError(
+            "Codex mcp-auth must be a private directory owned by this user"
+        )
+    changed = False
+    for name, token in tokens.items():
+        path = auth_dir / f"{name}-caller"
+        header = json.dumps({"Authorization": f"Bearer {token}"}) + "\n"
+        changed |= write_if_changed(path.with_suffix(".json"), header.encode(), 0o600)
+        changed |= write_if_changed(path, b'#!/bin/sh\nexec cat -- "$0.json"\n', 0o700)
+    return changed
 
 
 async def discover(
@@ -309,27 +451,39 @@ async def verify(codex_home: Path, tokens: dict[str, str]) -> bool:
 def main() -> None:
     """Run the installer or the live verifier."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("secrets_checkout", type=Path)
-    parser.add_argument(
+    parser.add_argument("secrets_checkout", type=Path, nargs="?")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--verify", action="store_true", help="Test the installed connections"
     )
+    modes.add_argument(
+        "--workflow-only",
+        action="store_true",
+        help="Install guidance and defaults only",
+    )
     args = parser.parse_args()
+    if args.workflow_only == (args.secrets_checkout is not None):
+        parser.error("Provide a secrets checkout for MCP setup or use --workflow-only")
     os.umask(0o077)
     codex_home = Path(
         os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))
     ).resolve()
     try:
-        tokens = load_tokens(args.secrets_checkout)
+        tokens = None if args.workflow_only else load_tokens(args.secrets_checkout)
         codex_home.mkdir(parents=True, exist_ok=True)
         if not os.access(codex_home, os.W_OK):
             raise PermissionError(f"Codex home is read-only: {codex_home}")
         if args.verify:
+            assert tokens is not None
             raise SystemExit(0 if asyncio.run(verify(codex_home, tokens)) else 1)
-        asyncio.run(install(codex_home, tokens))
+        changed = asyncio.run(install(codex_home, tokens))
     except (OSError, ValueError, TimeoutError) as error:
         operation = "verification" if args.verify else "setup"
         raise SystemExit(f"Pleiades MCP {operation} failed: {error}") from None
-    print("Pleiades MCP client configuration ready. Verify in a new Codex session.")
+    if changed:
+        print("Pleiades Codex setup updated. Start a new Codex session to use it.")
+    else:
+        print("NOOP: Pleiades Codex setup already matches.")
 
 
 if __name__ == "__main__":

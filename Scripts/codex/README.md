@@ -1,4 +1,4 @@
-# Codex MCP on Pleiades
+# Codex setup on Pleiades
 
 Run the setup as `d` on Pleiades with Codex 0.177.1 or later and Python 3.11 or
 later. Pass the path to the reviewed `ebertek-compose-secrets` source checkout.
@@ -8,7 +8,25 @@ See that repository's README for the credential sources.
 python3 Scripts/codex/setup_pleiades_mcp.py /path/to/ebertek-compose-secrets
 ```
 
-The installer updates the user configuration through Codex. It adds OpenAI Docs
+Run the same command after restoring the operator's source checkouts and
+installing Codex. Keep the private operations checkout at
+`~/GitHub/ygg-ops`. The installer adds conditional Ygg guidance to the global
+`AGENTS.md` and any nonempty global `AGENTS.override.md`. It sets local
+Codex defaults to full access and approval policy `never` through the Codex
+config API, using the existing sandbox or permissions-profile format.
+
+To reconcile just the global instructions and defaults:
+
+```bash
+python3 Scripts/codex/setup_pleiades_mcp.py --workflow-only
+```
+
+Both modes respect `CODEX_HOME` (defaults to `~/.codex`). A matching setup
+reports `NOOP`. Start a fresh Codex session after a change. Managed
+requirements and higher-priority session and project configuration still
+apply.
+
+The full installer updates the user configuration through Codex. It adds OpenAI Docs
 and Home Assistant when absent and configures the existing private listeners.
 It preserves existing tool selections and disabled entries. Caller headers are
 installed under `$CODEX_HOME/mcp-auth` (`~/.codex/mcp-auth` by default) with

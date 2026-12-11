@@ -176,7 +176,7 @@ it for deployment. Verify the HTTPS scraper and proxy after recreation.
 
 ### [Scripts/codex/](Scripts/codex/README.md)
 
-- **setup-pleiades-mcp**: Configure the Codex MCP connections for `d` on Pleiades.
+- **setup-pleiades-mcp**: Install the global Ygg guidance, Codex defaults, and MCP connections for `d` on Pleiades.
 
 ### [Scripts/](Scripts/)
 

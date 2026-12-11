@@ -153,6 +153,11 @@ The independent kit, approved replacement hardware and storage, and
 validated recovery coverage remain required for the separately gated
 control-plane start.
 
+After restoring the operator's source checkouts and installing Codex on
+Pleiades, run the [Codex user setup](../Scripts/codex/README.md) as the
+operator. It restores the Codex defaults, global Ygg guidance, and MCP
+client configuration.
+
 ## Recovery stages to implement and rehearse
 
 - **Independent entry.** Obtain source, approved private configuration and backup
