@@ -23,6 +23,15 @@ units are private. Compare them with the captured intent and review any
 replacement NIC mappings, addresses, application secrets, and isolated
 network settings before preparing an install bundle.
 
+## Assemble the bundle and check the fresh host
+
+The [first isolated rehearsal](REHEARSAL.md) lists the exact host and kit
+prerequisites, explains deterministic bundle assembly from the reviewed
+private profile, and gives the install-only verification commands. Run
+`bootstrap.py preflight` on the isolated target before installing. It checks
+the installed packages and tools, numeric identities, mounts, NICs, native
+binaries, and destination file conflicts without applying stages.
+
 ## Install on the recovery target
 
 Prepare an isolated system with a unique hostname beginning with

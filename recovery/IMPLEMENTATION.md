@@ -54,6 +54,8 @@ source changes alone.
       facts, with all nonsecret logic in this repository.
 - [x] Add an independent bootstrap for staged unit materialization and a
       coverage-gated Periphery and Komodo Core start on an isolated target.
+- [x] Add private bundle assembly, an isolated-host preflight, and a
+      documented hc install-only rehearsal with repeat-install verification.
 - [ ] Verify independent availability of approved package and native binary
       sources, isolated workload inputs, and application-consistent recovery
       artifacts. Rehearse the full control-plane restore before resuming management.

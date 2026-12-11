@@ -9,6 +9,7 @@ import json
 import os
 import pwd
 import re
+import shutil
 import socket
 import stat
 import subprocess
@@ -26,6 +27,7 @@ STAGES = ("platform", "storage-and-network", "accounts", "files", "control-plane
 CORE_UNIT = "ygg-recovery-komodo-core.service"
 STARTABLE = {"periphery.service", CORE_UNIT}
 WORKLOAD = Path("/srv/ygg-recovery/workload")
+INSTALL_STATE = Path("/var/lib/ygg-recovery")
 MACVLAN_PROFILE = Path("/etc/ygg-recovery/macvlan.env")
 MACVLAN_FIELDS = {
     "YGG_RECOVERY_NETWORK",
@@ -463,16 +465,15 @@ def check_accounts(accounts, provision=False):
     require(not commands or not account_plan(accounts), "ACCOUNT_INSTALL_INCOMPLETE")
 
 
-def materialize(path, data, mode, owner, group):
-    """Install a new file without following links or replacing other contents."""
+def installed_artifact(path, data, mode, owner, group):
+    """Check an existing destination, refusing a different file or symlink."""
     require(
         path.is_absolute()
         and path.parent.resolve() == path.parent
         and not path.is_symlink(),
         "INSTALL_SYMLINK",
     )
-    existing = path.exists()
-    if existing:
+    if path.exists():
         details = path.lstat()
         require(
             stat.S_ISREG(details.st_mode)
@@ -482,6 +483,17 @@ def materialize(path, data, mode, owner, group):
             and path.read_bytes() == data,
             "INSTALL_EXISTING_FILE_DIFFERS",
         )
+        return True
+    require(
+        all(not parent.exists() or parent.is_dir() for parent in path.parents),
+        "INSTALL_PARENT_NOT_DIRECTORY",
+    )
+    return False
+
+
+def materialize(path, data, mode, owner, group):
+    """Install a new file without following links or replacing other contents."""
+    if installed_artifact(path, data, mode, owner, group):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent) as temp:
@@ -694,12 +706,70 @@ def installation_identity(source_revision, manifest, target, files):
     )
 
 
+def load_target(role, path):
+    """Identify the isolated target before checking its host prerequisites."""
+    require(os.geteuid() == 0 and path, "ROOT_AND_TARGET_REQUIRED")
+    target = read_json(path)
+    machine_id = Path("/etc/machine-id").read_text(encoding="ascii").strip()
+    verify_target(role, target, socket.gethostname(), machine_id)
+    return target
+
+
+def platform_tools(role, account_commands):
+    """Check the local tools used during preflight and installation."""
+    package_query = "dpkg-query" if PLATFORMS[role] == "ubuntu" else "rpm"
+    commands = {"git", "findmnt", "systemctl", "docker", package_query}
+    commands.update(command[0] for command in account_commands)
+    if role == "pleiades":
+        commands.update(("ip", "sysctl"))
+    require(all(shutil.which(command) for command in commands), "HOST_TOOL_MISSING")
+    try:
+        run("docker", "compose", "version", "--short")
+    except subprocess.SubprocessError as error:
+        raise Blocked("DOCKER_COMPOSE_UNAVAILABLE") from error
+
+
+def verify_install_journal(identity):
+    """Require the completed install-only journal for this exact input set."""
+    data = read_private(INSTALL_STATE, "stages.json")
+    state = json.loads(data, object_pairs_hook=unique_pairs)
+    require(
+        state["identity"] == identity and state["completed"] == list(STAGES[:-1]),
+        "INSTALL_ONLY_JOURNAL_MISMATCH",
+    )
+
+
+def preflight(args, manifest, files):
+    """Check fresh-host prerequisites and optionally verify an install-only result."""
+    role = manifest["role"]
+    target = load_target(role, args.target)
+    account_commands = account_plan(manifest["accounts"])
+    require(not account_commands or args.provision_accounts, "ACCOUNT_MISSING")
+    platform_tools(role, account_commands)
+    platform_check(manifest)
+    storage_check(manifest, target)
+    target_network(role, target, files)
+    verify_binaries(manifest, files)
+    installed = sum(installed_artifact(*item) for item in files)
+    if args.expect_installed:
+        require(installed == len(files) and not account_commands, "INSTALL_INCOMPLETE")
+        verify_binaries(manifest)
+        verify_install_journal(
+            installation_identity(args.source_revision, manifest, target, files)
+        )
+    return {
+        "role": role,
+        "installed_inputs": installed,
+        "pending_inputs": len(files) - installed,
+        "pending_account_operations": len(account_commands),
+        "install_only_journal_verified": args.expect_installed,
+        "recovery_verified": False,
+    }
+
+
 def install(args, manifest, files):
     """Apply ordered stages on the explicitly named recovery host."""
-    require(os.geteuid() == 0 and args.target, "ROOT_AND_TARGET_REQUIRED")
-    target = read_json(args.target)
-    machine_id = Path("/etc/machine-id").read_text(encoding="ascii").strip()
-    verify_target(manifest["role"], target, socket.gethostname(), machine_id)
+    target = load_target(manifest["role"], args.target)
     network = target_network(manifest["role"], target, files)
     units = (
         check_activation(manifest, target, args.inventory, args.policy)
@@ -707,7 +777,7 @@ def install(args, manifest, files):
         else []
     )
     identity = installation_identity(args.source_revision, manifest, target, files)
-    work = Path("/var/lib/ygg-recovery")
+    work = INSTALL_STATE
     require(not work.is_symlink(), "JOURNAL_SYMLINK")
     work.mkdir(mode=0o700, exist_ok=True)
     require(
@@ -756,7 +826,7 @@ def install(args, manifest, files):
 def main(argv=None):
     """Offer offline plan/render and a guarded, separate install operation."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("plan", "render", "install"))
+    parser.add_argument("command", choices=("plan", "render", "preflight", "install"))
     parser.add_argument("--profile", type=Path, required=True)
     parser.add_argument("--role", choices=PLATFORMS, required=True)
     parser.add_argument("--source-revision")
@@ -764,6 +834,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path)
     parser.add_argument("--target", type=Path)
     parser.add_argument("--provision-accounts", action="store_true")
+    parser.add_argument("--expect-installed", action="store_true")
     parser.add_argument("--activate", action="store_true")
     parser.add_argument("--inventory", type=Path)
     parser.add_argument("--policy", type=Path)
@@ -779,17 +850,24 @@ def main(argv=None):
             == len(manifest["units"]),
             "DUPLICATE_INSTALL_TARGET",
         )
-        if args.command == "install":
+        require(
+            not args.expect_installed or args.command == "preflight",
+            "PREFLIGHT_REQUIRED",
+        )
+        require(
+            not args.activate or args.command == "install",
+            "INSTALL_REQUIRED_FOR_ACTIVATION",
+        )
+        if args.command in {"preflight", "install"}:
             require(args.source_revision and args.bundle, "SOURCE_AND_BUNDLE_REQUIRED")
             revision_check(args.source_revision)
             verify_backup_owner(manifest)
-            result = {
-                "completed": install(
-                    args, manifest, install_plan(manifest, args.bundle)
-                )
-            }
+            files = install_plan(manifest, args.bundle)
+            if args.command == "preflight":
+                result = preflight(args, manifest, files)
+            else:
+                result = {"completed": install(args, manifest, files)}
         else:
-            require(not args.activate, "INSTALL_REQUIRED_FOR_ACTIVATION")
             units = [
                 (checked_path(unit["target"], False), render_unit(unit))
                 for unit in manifest["units"]
