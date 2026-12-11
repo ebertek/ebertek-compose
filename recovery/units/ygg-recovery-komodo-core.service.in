@@ -1,0 +1,11 @@
+[Unit]
+Description=Start the restored Komodo control plane
+Requires=docker.service 31-macvlan-docker.service
+After=docker.service network-online.target 31-macvlan-docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=300
+ExecStart=/usr/bin/docker compose --project-directory /srv/ygg-recovery/workload/ygg-komodo --file /srv/ygg-recovery/workload/ygg-komodo/compose.yaml --project-name ygg-komodo-recovery up --detach --wait mongo komodo

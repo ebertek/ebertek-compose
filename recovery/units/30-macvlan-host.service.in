@@ -1,0 +1,12 @@
+[Unit]
+Description=${description_1}
+Wants=${wants_1}
+After=${after_1}
+Before=${before_1}
+[Service]
+Type=${type_1}
+EnvironmentFile=/etc/ygg-recovery/macvlan.env
+ExecStart=${execstart_1}
+RemainAfterExit=${remainafterexit_1}
+[Install]
+WantedBy=${wantedby_1}

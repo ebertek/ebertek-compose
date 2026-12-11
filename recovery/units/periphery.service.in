@@ -1,0 +1,9 @@
+[Unit]
+Description=${description_1}
+[Service]
+Environment=${environment_1}
+ExecStart=${execstart_1}
+Restart=${restart_1}
+TimeoutStartSec=${timeoutstartsec_1}
+[Install]
+WantedBy=${wantedby_1}

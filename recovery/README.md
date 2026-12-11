@@ -138,6 +138,14 @@ point age. A schema-valid policy is not proof that its referenced evidence exist
 or that a restore has been independently witnessed. Review the evidence and retain
 the corresponding private reports.
 
+## Run the bootstrap
+
+Use the [isolated bootstrap entrypoint](BOOTSTRAP.md) to plan, render and
+install the source-owned host units from the reviewed private profiles.
+The independent kit, approved replacement hardware and storage, and
+validated recovery coverage remain required for the separately gated
+control-plane start.
+
 ## Recovery stages to implement and rehearse
 
 - **Independent entry.** Obtain source, approved private configuration and backup

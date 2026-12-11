@@ -52,8 +52,11 @@ source changes alone.
 
 - [ ] Implement Ubuntu/Pleiades and AlmaLinux/hc provisioning against the captured
       facts, with all nonsecret logic in this repository.
-- [ ] Implement the independent recovery entrypoint and dependency-ordered stages,
-      including Komodo recovery before ordinary management can resume.
+- [x] Add an independent bootstrap for staged unit materialization and a
+      coverage-gated Periphery and Komodo Core start on an isolated target.
+- [ ] Verify independent availability of approved package and native binary
+      sources, isolated workload inputs, and application-consistent recovery
+      artifacts. Rehearse the full control-plane restore before resuming management.
 - [ ] Automate credentials/configuration materialization, UID/GID ownership,
       verified external mounts and initial host job installation.
 - [ ] Implement resumable stages and checks that reject a mismatched or live target.

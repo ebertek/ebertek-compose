@@ -1,0 +1,8 @@
+[Unit]
+Description=${description_1}
+[Timer]
+OnCalendar=${oncalendar_1}
+RandomizedDelaySec=${randomizeddelaysec_1}
+Persistent=${persistent_1}
+[Install]
+WantedBy=${wantedby_1}

@@ -2,17 +2,25 @@
 
 set -euo pipefail
 
-readonly HOST_IFACE="macvlan1-host"
-
-readonly PARENT="enp86s0"
-readonly GW_ADDR4="10.4.20.1/32"
-readonly HOST_RANGE4="10.4.20.0/23"
-
-readonly DOCKER_RANGE4="10.4.21.0/25"
-readonly HOST_ADDR4="10.4.21.1/32"
-
-readonly DOCKER_RANGE6="fd0e:be00:da00:20:421::/80"
-readonly HOST_ADDR6="fd0e:be00:da00:20:421::1/128"
+if [[ ${YGG_RECOVERY_NETWORK:-0} == 1 ]]; then
+	readonly HOST_IFACE="${YGG_HOST_IFACE:?}"
+	readonly PARENT="${YGG_PARENT:?}"
+	readonly GW_ADDR4="${YGG_DOCKER_GATEWAY4:?}/32"
+	readonly HOST_RANGE4="${YGG_DOCKER_SUBNET4:?}"
+	readonly DOCKER_RANGE4="${YGG_DOCKER_RANGE4:?}"
+	readonly HOST_ADDR4="${YGG_HOST_ADDR4:?}"
+	readonly DOCKER_RANGE6="${YGG_DOCKER_RANGE6:?}"
+	readonly HOST_ADDR6="${YGG_HOST_ADDR6:?}"
+else
+	readonly HOST_IFACE="macvlan1-host"
+	readonly PARENT="enp86s0"
+	readonly GW_ADDR4="10.4.20.1/32"
+	readonly HOST_RANGE4="10.4.20.0/23"
+	readonly DOCKER_RANGE4="10.4.21.0/25"
+	readonly HOST_ADDR4="10.4.21.1/32"
+	readonly DOCKER_RANGE6="fd0e:be00:da00:20:421::/80"
+	readonly HOST_ADDR6="fd0e:be00:da00:20:421::1/128"
+fi
 
 log() {
 	printf '[%s] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$*"
