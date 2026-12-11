@@ -138,6 +138,13 @@ point age. A schema-valid policy is not proof that its referenced evidence exist
 or that a restore has been independently witnessed. Review the evidence and retain
 the corresponding private reports.
 
+## Maintain production hosts
+
+Use the [production maintenance entrypoint](MAINTENANCE.md) to compare an
+enrolled host with its private production profile and explicitly reconcile
+a reviewed plan. The isolated bootstrap and application-restoration gates
+remain separate.
+
 ## Run the bootstrap
 
 Use the [isolated bootstrap entrypoint](BOOTSTRAP.md) to plan, render and
