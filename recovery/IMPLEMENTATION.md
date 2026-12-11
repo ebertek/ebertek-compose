@@ -56,6 +56,8 @@ source changes alone.
       coverage-gated Periphery and Komodo Core start on an isolated target.
 - [x] Add private bundle assembly, an isolated-host preflight, and a
       documented hc install-only rehearsal with repeat-install verification.
+- [x] Add an offline signed RPM preparation path, an evidence-recording
+      hc install-only runner, and in-memory Healthchecks snapshot readback.
 - [ ] Verify independent availability of approved package and native binary
       sources, isolated workload inputs, and application-consistent recovery
       artifacts. Rehearse the full control-plane restore before resuming management.

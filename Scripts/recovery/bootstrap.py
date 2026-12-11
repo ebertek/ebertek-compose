@@ -40,10 +40,23 @@ MACVLAN_FIELDS = {
     for family in (4, 6)
 }
 DESTINATIONS = (Path("/etc"), Path("/usr/local/bin"), Path("/usr/local/libexec"))
+HOST_INPUT_ERRORS = (
+    OSError,
+    KeyError,
+    TypeError,
+    ValueError,
+    subprocess.SubprocessError,
+)
 
 
 class Blocked(ValueError):
     """Use a fixed code suitable for a recovery terminal log."""
+
+
+def report_blocker(code):
+    """Return one bounded, machine-readable failure from a recovery tool."""
+    print(json.dumps({"blocked": code, "recovery_verified": False}))
+    return 2
 
 
 def require(condition, code):
