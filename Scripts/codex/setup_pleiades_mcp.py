@@ -67,9 +67,12 @@ def load_tokens(secrets: Path) -> dict[str, str]:
 
 def write_if_changed(path: Path, contents: bytes, mode: int) -> bool:
     """Atomically update a file only when its content or mode differs."""
-    if path.exists():
-        if path.read_bytes() == contents and stat.S_IMODE(path.stat().st_mode) == mode:
-            return False
+    if (
+        path.exists()
+        and path.read_bytes() == contents
+        and stat.S_IMODE(path.stat().st_mode) == mode
+    ):
+        return False
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
@@ -257,6 +260,21 @@ async def install(codex_home: Path, tokens: dict[str, str] | None) -> bool:
     if not operations_guide.is_file():
         raise ValueError(f"Missing operational guidance: {operations_guide}")
     guidance = guidance_updates(codex_home, operations_guide)
+    changed = await configure_client(codex_home, tokens)
+    for path, original, contents, mode in guidance:
+        current = path.read_bytes() if path.exists() else None
+        if current == contents:
+            continue
+        if current != original or (
+            current is not None and stat.S_IMODE(path.stat().st_mode) != mode
+        ):
+            raise ValueError(f"{path.name} changed during setup; rerun to reconcile it")
+        changed |= write_if_changed(path, contents, mode)
+    return changed
+
+
+async def configure_client(codex_home: Path, tokens: dict[str, str] | None) -> bool:
+    """Apply version-checked edits through Codex's TOML config API."""
     changed = False
     async with codex_app_server(codex_home) as process:
         config = await rpc(
@@ -269,16 +287,7 @@ async def install(codex_home: Path, tokens: dict[str, str] | None) -> bool:
         defaults = workflow_defaults(config["config"])
         requirements = await rpc(process, 3, "configRequirements/read", {})
         requirements = requirements.get("requirements") or {}
-        for field, value in (
-            ("allowedApprovalPolicies", "never"),
-            ("allowedSandboxModes", "danger-full-access"),
-            ("allowedPermissionProfiles", ":danger-full-access"),
-        ):
-            allowed = requirements.get(field)
-            if allowed is not None and value not in allowed:
-                raise ValueError(
-                    f"Managed Codex requirements ({field}) exclude {value}"
-                )
+        check_managed_requirements(requirements)
         edits = [
             {"keyPath": key, "mergeStrategy": "replace", "value": value}
             for key, value in defaults.items()
@@ -307,16 +316,23 @@ async def install(codex_home: Path, tokens: dict[str, str] | None) -> bool:
                 {"edits": edits, "expectedVersion": user_layer["version"]},
             )
             changed = True
-    for path, original, contents, mode in guidance:
-        current = path.read_bytes() if path.exists() else None
-        if current == contents:
-            continue
-        if current != original or (
-            current is not None and stat.S_IMODE(path.stat().st_mode) != mode
-        ):
-            raise ValueError(f"{path.name} changed during setup; rerun to reconcile it")
-        changed |= write_if_changed(path, contents, mode)
     return changed
+
+
+def check_managed_requirements(requirements: dict) -> None:
+    """Respect any managed allowlists reported by Codex."""
+    for field, value in (
+        ("allowedApprovalPolicies", "never"),
+        ("allowedSandboxModes", "danger-full-access"),
+        ("allowedPermissionProfiles", ":danger-full-access"),
+    ):
+        allowed = requirements.get(field)
+        if isinstance(allowed, dict):
+            permitted = bool(allowed.get(value))
+        else:
+            permitted = allowed is None or value in allowed
+        if not permitted:
+            raise ValueError(f"Managed Codex requirements ({field}) exclude {value}")
 
 
 def install_helpers(auth_dir: Path, tokens: dict[str, str]) -> bool:
@@ -458,6 +474,7 @@ def main() -> None:
         if not os.access(codex_home, os.W_OK):
             raise PermissionError(f"Codex home is read-only: {codex_home}")
         if args.verify:
+            assert tokens is not None
             raise SystemExit(0 if asyncio.run(verify(codex_home, tokens)) else 1)
         changed = asyncio.run(install(codex_home, tokens))
     except (OSError, ValueError, TimeoutError) as error:
