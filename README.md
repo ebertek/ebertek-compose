@@ -174,6 +174,10 @@ it for deployment. Verify the HTTPS scraper and proxy after recreation.
 
 ## Scripts
 
+### [Scripts/codex/](Scripts/codex/README.md)
+
+- **setup-pleiades-mcp**: Configure the Codex MCP connections for `d` on Pleiades.
+
 ### [Scripts/](Scripts/)
 
 - **pull_persistent**: Pull persistent files that should be version-controlled.
