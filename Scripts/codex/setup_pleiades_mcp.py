@@ -31,6 +31,7 @@ READ_ONLY_PROBES = {
 
 
 def load_tokens(secrets: Path) -> dict[str, str]:
+    """Read and validate the two caller tokens from the private source."""
     grafana = (secrets / "ygg-mon/grafana-mcp.env").read_text(encoding="utf-8")
     match = re.search(r"^MCP_GRAFANA_SERVER_TOKEN=([^\r\n]+)$", grafana, re.MULTILINE)
     tokens = {
@@ -46,6 +47,7 @@ def load_tokens(secrets: Path) -> dict[str, str]:
 
 
 def write_private(path: Path, contents: str, mode: int) -> None:
+    """Replace a file atomically with the specified owner-only mode."""
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", dir=path.parent, delete=False
     ) as stream:
@@ -60,6 +62,7 @@ def write_private(path: Path, contents: str, mode: int) -> None:
 
 
 def prepare_servers(servers: dict, auth_dir: Path) -> dict:
+    """Build the four client entries while preserving existing settings."""
     updated = {}
     for name, url in PRIVATE_ENDPOINTS.items():
         current = servers.get(name, {})
@@ -86,9 +89,10 @@ def prepare_servers(servers: dict, auth_dir: Path) -> dict:
 
 
 def check_private_auth(servers: dict) -> None:
-    for name in PRIVATE_ENDPOINTS:
+    """Reject explicit credentials that would override the selected helpers."""
+    for name, url in PRIVATE_ENDPOINTS.items():
         entry = servers.get(name, {})
-        if entry and entry.get("url") != PRIVATE_ENDPOINTS[name]:
+        if entry and entry.get("url") != url:
             raise ValueError(f"Review the effective {name} endpoint before setup")
         headers = entry.get("http_headers", {}) | entry.get("env_http_headers", {})
         if (
@@ -101,14 +105,22 @@ def check_private_auth(servers: dict) -> None:
             )
 
 
-async def send(process, request: dict) -> None:
-    process.stdin.write((json.dumps(request) + "\n").encode())
-    await process.stdin.drain()
+async def send(process: asyncio.subprocess.Process, request: dict) -> None:
+    """Send one JSON-RPC message on the app server's input stream."""
+    stream = process.stdin
+    assert stream is not None
+    stream.write((json.dumps(request) + "\n").encode())
+    await stream.drain()
 
 
-async def rpc(process, request_id: int, method: str, params: dict) -> dict:
+async def rpc(
+    process: asyncio.subprocess.Process, request_id: int, method: str, params: dict
+) -> dict:
+    """Wait for the matching response without printing server payloads."""
     await send(process, {"id": request_id, "method": method, "params": params})
-    while line := await asyncio.wait_for(process.stdout.readline(), timeout=20):
+    stream = process.stdout
+    assert stream is not None
+    while line := await asyncio.wait_for(stream.readline(), timeout=20):
         response = json.loads(line)
         if response.get("id") == request_id:
             if "error" in response:
@@ -126,6 +138,7 @@ async def rpc(process, request_id: int, method: str, params: dict) -> dict:
 
 @asynccontextmanager
 async def codex_app_server(codex_home: Path):
+    """Start and initialize an independent Codex app server."""
     process = await asyncio.create_subprocess_exec(
         "codex",
         "app-server",
@@ -147,7 +160,8 @@ async def codex_app_server(codex_home: Path):
         await send(process, {"method": "initialized"})
         yield process
     finally:
-        process.stdin.close()
+        if process.stdin is not None:
+            process.stdin.close()
         try:
             await asyncio.wait_for(process.wait(), timeout=5)
         except TimeoutError:
@@ -156,6 +170,7 @@ async def codex_app_server(codex_home: Path):
 
 
 async def install(codex_home: Path, tokens: dict[str, str]) -> None:
+    """Install private helpers and atomically update the Codex user config."""
     async with codex_app_server(codex_home) as process:
         config = await rpc(process, 2, "config/read", {"includeLayers": True})
         check_private_auth(config["config"].get("mcp_servers", {}))
@@ -199,7 +214,10 @@ async def install(codex_home: Path, tokens: dict[str, str]) -> None:
             )
 
 
-async def discover(process, request_id, thread, name) -> dict:
+async def discover(
+    process: asyncio.subprocess.Process, request_id: int, thread: str, name: str
+) -> dict:
+    """Read a server's tool catalog and wait for startup to settle."""
     deadline = monotonic() + 30
     while True:
         snapshot = await rpc(
@@ -208,75 +226,80 @@ async def discover(process, request_id, thread, name) -> dict:
             "mcpServerStatus/list",
             {"threadId": thread, "serverName": name, "detail": "toolsAndAuthOnly"},
         )
-        row = next((entry for entry in snapshot["data"] if entry["name"] == name), {})
+        row: dict = next(
+            (entry for entry in snapshot["data"] if entry["name"] == name), {}
+        )
         state = row.get("runtimeStatus")
         if state not in {"notStarted", "starting"} or monotonic() >= deadline:
             return row
         await asyncio.sleep(1)
 
 
-async def verify(codex_home: Path, tokens: dict[str, str]) -> bool:
+def check_installed_credentials(servers: dict, codex_home: Path, tokens: dict) -> None:
+    """Check effective helper paths and credentials against their source."""
+    check_private_auth(servers)
+    for name, token in tokens.items():
+        helper = codex_home / "mcp-auth" / f"{name}-caller"
+        current = servers.get(name, {})
+        if current.get("http_headers_helper") != str(helper):
+            raise ValueError(f"Unexpected effective {name} header helper")
+        headers = json.loads(helper.with_suffix(".json").read_bytes())
+        if headers != {"Authorization": f"Bearer {token}"}:
+            raise ValueError(
+                f"Installed {name} credential differs from the private source"
+            )
+    if servers["grafana"].get("http_headers", {}).get("Host") != GRAFANA_HOST:
+        raise ValueError("Grafana is missing its expected static Host header")
+
+
+async def probe(
+    process: asyncio.subprocess.Process, request_id: int, thread: str, name: str
+) -> None:
+    """Validate one live connection and run its specified read-only call."""
     expected_urls = URL_ONLY_SERVERS | PRIVATE_ENDPOINTS
+    row = await discover(process, request_id, thread, name)
+    if row.get("httpUrl") != expected_urls[name]:
+        raise ValueError("expected endpoint is missing from this session")
+    if name in PRIVATE_ENDPOINTS and row.get("authStatus") in {
+        "bearerToken",
+        "oAuth",
+        "notLoggedIn",
+    }:
+        raise ValueError("another credential is configured or cached")
+    if row.get("runtimeStatus") != "connected" or row.get("serverCapabilities") is None:
+        state = row.get("runtimeStatus") or "unavailable"
+        raise ValueError(f"initialization state is {state}")
+    tools = row.get("tools", {})
+    tool, arguments = READ_ONLY_PROBES[name]
+    if tool not in tools:
+        raise ValueError(f"initialized, but did not discover {tool}")
+    result = await rpc(
+        process,
+        request_id + 1,
+        "mcpServer/tool/call",
+        {"threadId": thread, "server": name, "tool": tool, "arguments": arguments},
+    )
+    if result.get("isError") or not (
+        result.get("content") or result.get("structuredContent")
+    ):
+        raise ValueError(
+            f"initialized and discovered {len(tools)} tools, but {tool} failed"
+        )
+    print(f"{name}: initialized, {len(tools)} tools discovered, {tool} succeeded")
+
+
+async def verify(codex_home: Path, tokens: dict[str, str]) -> bool:
+    """Report verification results from a fresh ephemeral Codex thread."""
     passed = True
     async with codex_app_server(codex_home) as process:
         config = await rpc(process, 2, "config/read", {"includeLayers": False})
         servers = config["config"].get("mcp_servers", {})
-        check_private_auth(servers)
-        for name, token in tokens.items():
-            helper = codex_home / "mcp-auth" / f"{name}-caller"
-            current = servers.get(name, {})
-            if current.get("http_headers_helper") != str(helper):
-                raise ValueError(f"Unexpected effective {name} header helper")
-            headers = json.loads(helper.with_suffix(".json").read_bytes())
-            if headers != {"Authorization": f"Bearer {token}"}:
-                raise ValueError(
-                    f"Installed {name} credential differs from the private source"
-                )
-        if servers["grafana"].get("http_headers", {}).get("Host") != GRAFANA_HOST:
-            raise ValueError("Grafana is missing its expected static Host header")
+        check_installed_credentials(servers, codex_home, tokens)
         started = await rpc(process, 3, "thread/start", {"ephemeral": True})
         thread = started["thread"]["id"]
-        for index, (name, (tool, arguments)) in enumerate(READ_ONLY_PROBES.items()):
-            request_id = 4 + 2 * index
+        for index, name in enumerate(READ_ONLY_PROBES):
             try:
-                row = await discover(process, request_id, thread, name)
-                if row.get("httpUrl") != expected_urls[name]:
-                    raise ValueError("expected endpoint is missing from this session")
-                if name in PRIVATE_ENDPOINTS and row.get("authStatus") in {
-                    "bearerToken",
-                    "oAuth",
-                    "notLoggedIn",
-                }:
-                    raise ValueError("another credential is configured or cached")
-                if (
-                    row.get("runtimeStatus") != "connected"
-                    or row.get("serverCapabilities") is None
-                ):
-                    state = row.get("runtimeStatus") or "unavailable"
-                    raise ValueError(f"initialization state is {state}")
-                tools = row.get("tools", {})
-                if tool not in tools:
-                    raise ValueError(f"initialized, but did not discover {tool}")
-                result = await rpc(
-                    process,
-                    request_id + 1,
-                    "mcpServer/tool/call",
-                    {
-                        "threadId": thread,
-                        "server": name,
-                        "tool": tool,
-                        "arguments": arguments,
-                    },
-                )
-                if result.get("isError") or not (
-                    result.get("content") or result.get("structuredContent")
-                ):
-                    raise ValueError(
-                        f"initialized and discovered {len(tools)} tools, but {tool} failed"
-                    )
-                print(
-                    f"{name}: initialized, {len(tools)} tools discovered, {tool} succeeded"
-                )
+                await probe(process, 4 + 2 * index, thread, name)
             except (ValueError, TimeoutError) as error:
                 print(f"{name}: {error or 'Codex request timed out'}")
                 passed = False
@@ -284,6 +307,7 @@ async def verify(codex_home: Path, tokens: dict[str, str]) -> bool:
 
 
 def main() -> None:
+    """Run the installer or the live verifier."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("secrets_checkout", type=Path)
     parser.add_argument(

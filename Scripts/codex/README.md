@@ -5,7 +5,7 @@ later. Pass the path to the reviewed `ebertek-compose-secrets` source checkout.
 See that repository's README for the credential sources.
 
 ```bash
-python3 Scripts/codex/setup-pleiades-mcp.py /path/to/ebertek-compose-secrets
+python3 Scripts/codex/setup_pleiades_mcp.py /path/to/ebertek-compose-secrets
 ```
 
 The installer updates the user configuration through Codex. It adds OpenAI Docs
@@ -35,7 +35,7 @@ effective authentication settings, opens a fresh ephemeral Codex thread, and
 reports initialization, discovery and one read-only tool call per connection.
 
 ```bash
-python3 Scripts/codex/setup-pleiades-mcp.py --verify /path/to/ebertek-compose-secrets
+python3 Scripts/codex/setup_pleiades_mcp.py --verify /path/to/ebertek-compose-secrets
 ```
 
 Explicit bearer configuration and cached OAuth grants can take precedence over
@@ -43,7 +43,9 @@ the private header helpers. The installer stops on an explicit credential
 override. If the verifier reports a stale OAuth grant for a private listener,
 clear the affected entry with `codex mcp logout grafana` or
 `codex mcp logout yggflare` and verify again. Home Assistant uses its own OAuth
-grant.
+grant. On a headless host, run the verifier before invoking either logout
+command. The verifier can use the installed helpers even when the OS keyring
+cannot process an OAuth logout.
 
 For an interactive check, start `codex --no-daemon` and use `/mcp` followed by
 these calls.
