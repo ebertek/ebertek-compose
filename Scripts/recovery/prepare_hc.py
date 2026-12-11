@@ -13,6 +13,7 @@ from bootstrap import (
     HOST_INPUT_ERRORS,
     Blocked,
     checked_path,
+    file_stamp,
     load_target,
     materialize,
     platform_check,
@@ -63,23 +64,7 @@ def rpm_file(base, relative, digest=None):
         actual = hashlib.file_digest(stream, "sha256").hexdigest()
         require(digest is None or actual == digest, "RPM_HASH_MISMATCH")
         final = os.fstat(stream.fileno())
-        require(
-            (
-                metadata.st_dev,
-                metadata.st_ino,
-                metadata.st_size,
-                metadata.st_mtime_ns,
-                metadata.st_ctime_ns,
-            )
-            == (
-                final.st_dev,
-                final.st_ino,
-                final.st_size,
-                final.st_mtime_ns,
-                final.st_ctime_ns,
-            ),
-            "RPM_CHANGED",
-        )
+        require(file_stamp(metadata) == file_stamp(final), "RPM_CHANGED")
     return path, actual
 
 

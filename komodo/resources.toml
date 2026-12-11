@@ -1086,3 +1086,54 @@ await komodo.execute_server_terminal(
 );
 if (exitCode !== 0) throw new Error("Cgroup collector retirement failed or was refused");
 """
+
+##
+
+[[action]]
+name = "Maintain production hosts"
+description = "Check planned host provisioning on Pleiades and hc. Apply requires one host and its reviewed plan ID."
+[action.config]
+file_contents = """
+const hosts = [
+  { role: "pleiades", server: "pleiades.ygg.nu", root: "/home/docker/ygg-compose", python: "python3" },
+  { role: "hc", server: "hc.ebi.nu", root: "/root/ygg-compose", python: "python3.12" },
+];
+const mode = ARGS.mode ?? "check";
+const role = ARGS.role ?? "all";
+const planId = ARGS.plan_id;
+if (!["check", "plan", "apply"].includes(mode)) throw new Error("Invalid maintenance mode");
+const selected = hosts.filter((host) => role === "all" || role === host.role);
+if (!selected.length) throw new Error("Unknown maintenance host");
+if (mode === "apply") {
+  if (selected.length !== 1 || typeof planId !== "string" || !/^[a-f0-9]{64}$/.test(planId)) {
+    throw new Error("Apply requires one host and its reviewed plan ID");
+  }
+} else if (planId !== undefined) {
+  throw new Error("A plan ID is only accepted for apply");
+}
+const failures = [];
+for (const host of selected) {
+  let exitCode;
+  const approval = mode === "apply" ? ` --expect-plan ${planId}` : "";
+  const command = `timeout -k 5s 150s ${host.python} -B ${host.root}/Scripts/recovery/maintain.py ${mode} --role ${host.role} --profile ${host.root}/recovery/maintenance/${host.role}.json --source-root ${host.root}${approval}`;
+  const watchdog = setTimeout(() => {
+    console.error(`Maintenance terminal timed out on ${host.role}`);
+    Deno.exit(124);
+  }, 165_000);
+  try {
+    await komodo.execute_server_terminal({
+      server: host.server,
+      terminal: `host-maintenance-${host.role}`,
+      command,
+      init: { command: "bash", recreate: Types.TerminalRecreateMode.Always },
+    }, {
+      onLine: (line) => console.log(`[${host.role}] ${line}`),
+      onFinish: (code) => { exitCode = Number(code); },
+    });
+  } finally {
+    clearTimeout(watchdog);
+  }
+  if (exitCode !== 0 && !(mode !== "apply" && exitCode === 1)) failures.push(host.role);
+}
+if (failures.length) throw new Error(`Maintenance incomplete on ${failures.join(", ")}`);
+"""
