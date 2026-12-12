@@ -302,7 +302,8 @@ name = "Back up Yggflare offsite"
 description = "Verify, encrypt, independently retrieve and restore the newest Yggflare archive."
 tags = ["system"]
 [action.config]
-schedule = "Every day at 06:00"
+# Keep terminal dispatch separate from the 06:00 UTC server key rotation.
+schedule = "Every day at 06:15"
 failure_alert = true
 file_contents = """
 let exitCode: string | undefined;
