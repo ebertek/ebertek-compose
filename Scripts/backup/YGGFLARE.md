@@ -6,6 +6,31 @@ repository. It uses the existing Storage Box SFTP transport and pinned SSH
 host keys. Restic runs on the host. The application container needs no off-site
 credential.
 
+## Schedule and verification
+
+The `Back up Yggflare offsite` action runs daily at 06:15 UTC, 15 minutes
+after `Rotate Server Keys` at 06:00 UTC. Keep these schedules separate:
+key rotation can briefly interrupt the Periphery connection. A terminal
+dispatch during that gap can fail before the backup script starts. This leaves
+the script's previous attempt evidence in place; check Komodo's action history too.
+
+After merging a schedule change, review and apply the
+`ebertek-compose-resources` Resource Sync. Verify the imported action schedule
+and its next scheduled run; a source commit alone does not establish either.
+Read the saved backup evidence with:
+
+```bash
+docker exec yggflare yggflare backup status --json
+```
+
+A completed off-site run reports `off_site.attempt.status: succeeded` at stage
+`complete`, `off_site.verified.status: succeeded` at stage `restore`, and
+`off_site.fresh: true`. Freshness uses the source archive timestamp, with a
+36-hour limit. The top-level `restore_verified` and `restore_checked_at` fields
+track a separate local restore check and can remain `null` after a successful
+off-site restore. Confirm the stale-backup alert resolves after Prometheus
+scrapes and evaluates the new evidence.
+
 ## Prerequisites and recovery
 
 - Confirm the dedicated `restic/yggflare` destination is unused before
