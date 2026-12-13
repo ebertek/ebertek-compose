@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import runpy
 import stat
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from urllib.parse import urlencode
 
 PROJECT = Path("/volume2/docker/hass/modernization")
 HERE = PROJECT / "maintenance"
+SOURCE_ROOT = Path(__file__).resolve().parents[3]
 CONFIG = Path("/volume2/docker/hass/config")
 CONTAINER = "hass"
 YAML_CONFIG = (
@@ -236,6 +238,12 @@ def main():
         "--log-since", default="24h", help="Docker log lookback window or timestamp"
     )
     parser.add_argument(
+        "--source",
+        type=Path,
+        default=SOURCE_ROOT / "ygg-hass" / "ha-config",
+        help="generated Git bundle containing the adopted reconciliation revision",
+    )
+    parser.add_argument(
         "--api-token-file",
         type=Path,
         help="optional existing mode-0600 HA token, sent only over container stdin",
@@ -272,7 +280,7 @@ def config_check():
     return config_rc, findings
 
 
-def validation_checks(api_token_file):
+def validation_checks(api_token_file, assets):
     """Run the configuration, editor, regression, and reference checks."""
     token = b""
     if api_token_file:
@@ -285,12 +293,8 @@ def validation_checks(api_token_file):
 
     config_rc, config_findings = config_check()
     editor_cmd = ("docker", "exec", "-i", CONTAINER, "python", "-")
-    editor_rc, editor_out, _ = dry_command(
-        editor_cmd, (PROJECT / "check-editor-compatibility.py").read_bytes()
-    )
-    patch_rc, patch_out, _ = dry_command(
-        editor_cmd, (HERE / "check-local-patches.py").read_bytes()
-    )
+    editor_rc, editor_out, _ = dry_command(editor_cmd, assets["editor"])
+    patch_rc, patch_out, _ = dry_command(editor_cmd, assets["regression"])
     mode = ("--live",) if token else ()
     inspection = (
         "docker",
@@ -387,8 +391,11 @@ def resource_snapshot(reports):
             db_files[file.name] = None
     earlier = sorted(reports.glob("20*.json"))
     db_change = None
-    if earlier:
-        prev = json.loads(earlier[-1].read_text())
+    try:
+        prev = json.loads(earlier[-1].read_text()) if earlier else None
+    except (FileNotFoundError, PermissionError):
+        prev = None
+    if prev is not None:
         previous_size = prev["resources"]["recorder_bytes"].get("home-assistant_v2.db")
         current_size = db_files["home-assistant_v2.db"]
         if previous_size is not None and current_size is not None:
@@ -413,9 +420,22 @@ def check(args, reports):
     if image.returncode:
         raise RuntimeError("Cannot inspect the production Home Assistant container")
     reconciliation = reconciliation_baseline()
+    reconciler = runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / "ha_config.py")
+    )
+    try:
+        assets = reconciler["validation_assets"](
+            args.source, reconciliation["revision"]
+        )
+    except reconciler["ReconciliationError"] as error:
+        print(
+            "Cannot load the adopted revision's validation files from --source.",
+            file=sys.stderr,
+        )
+        raise RuntimeError("Adopted validation files unavailable") from error
     managed = reconciliation["sha256"]
     before = hashes(managed)
-    validation, observed = validation_checks(args.api_token_file)
+    validation, observed = validation_checks(args.api_token_file, assets)
     after = hashes(managed)
     final_image = run("docker", "inspect", "--format", "{{.Image}}", CONTAINER)
     validation["configuration_stable_during_run"] = before == after

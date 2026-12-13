@@ -45,7 +45,8 @@ class DriftTest(unittest.TestCase):
     previous_bytes = b"- alias: Prior GUI state\n"
     component_bytes = b"example = 1\n"
     component_name = "custom_components/example/probe.py"
-    revision = "a" * 40
+    editor_code = b"# adopted editor check\n"
+    regression_code = b"# adopted regression check\n"
 
     def setUp(self):
         self.root = self.enterContext(temporary_root())
@@ -59,7 +60,7 @@ class DriftTest(unittest.TestCase):
             patch.multiple(runner, PROJECT=self.root, HERE=maintenance, CONFIG=config)
         )
         self.enterContext(patch.object(runner, "run", side_effect=fixture_command))
-        self.enterContext(
+        self.dry_run = self.enterContext(
             patch.object(
                 runner,
                 "dry_command",
@@ -78,6 +79,25 @@ class DriftTest(unittest.TestCase):
             maintenance / "inspect-config.py",
         ):
             fixture.write_text("# synthetic fixture\n")
+        self.source = self.root / "source"
+        validation = self.source / "validation"
+        validation.mkdir(parents=True)
+        (validation / "check-editor-compatibility.py").write_bytes(self.editor_code)
+        (validation / "check-local-patches.py").write_bytes(self.regression_code)
+        for name in ("secrets.fixture.yaml", "directories.json", "prepare-fixtures.py"):
+            (validation / name).write_text("# synthetic fixture\n")
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git(
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "Initial fixture",
+        )
+        self.revision = self.git("rev-parse", "HEAD").decode().strip()
 
         self.automation = config / "automations.yaml"
         self.automation.write_bytes(self.adopted_bytes)
@@ -118,13 +138,24 @@ class DriftTest(unittest.TestCase):
     def report(self, reference=None):
         """Return the isolated runner's exit code and report."""
         args = argparse.Namespace(
-            log_since="24h", api_token_file=None, record_approved_baseline=reference
+            log_since="24h",
+            api_token_file=None,
+            record_approved_baseline=reference,
+            source=self.source,
         )
         with TemporaryDirectory(dir=self.root) as work:
             reports = Path(work)
             code = runner.check(args, reports)
             (report,) = reports.glob("*.json")
             return code, json.loads(report.read_text())
+
+    def git(self, *args):
+        """Use Git to create an immutable fixture revision."""
+        return run(
+            ("git", "-C", str(self.source), *args),
+            capture_output=True,
+            check=True,
+        ).stdout
 
     def test_adopted_baseline_overrides_stale_broader_hash(self):
         """Accept managed bytes that match the adopted baseline."""
@@ -133,6 +164,50 @@ class DriftTest(unittest.TestCase):
         self.assertEqual(report["reconciliation_baseline_revision"], self.revision)
         self.assertEqual(report["reconciliation_managed_paths"], 1)
         self.assertEqual(report["drift_since_approved_baseline"]["modified"], [])
+
+    def test_validation_uses_the_adopted_commit(self):
+        """Ignore a newer checkout and legacy host copies of the checkers."""
+        current = self.source / "validation/check-local-patches.py"
+        current.write_text("# newer regression check\n")
+        self.git("add", str(current))
+        self.git(
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "Update regression",
+        )
+        code, _ = self.report()
+        self.assertEqual(code, 0)
+        executed = [
+            call.args[1] for call in self.dry_run.call_args_list if len(call.args) > 1
+        ]
+        self.assertIn(self.editor_code, executed)
+        self.assertIn(self.regression_code, executed)
+        self.assertNotIn(current.read_bytes(), executed)
+        self.assertNotIn(b"# synthetic fixture\n", executed)
+
+    def test_missing_adopted_revision_fails_closed(self):
+        """Keep reports and broader baselines from accepting stale validation."""
+        baseline = json.loads(self.adopted.read_text())
+        baseline["revision"] = "0" * 40
+        runner.save(self.adopted, baseline)
+        with self.assertRaisesRegex(
+            RuntimeError, "Adopted validation files unavailable"
+        ):
+            self.report()
+        self.dry_run.assert_not_called()
+
+    def test_inaccessible_previous_report_omits_recorder_delta(self):
+        """Preserve current diagnostics when the prior report has another owner."""
+        reports = self.root / "reports"
+        reports.mkdir()
+        (reports / "20260101T000000Z.json").touch()
+        with patch.object(Path, "read_text", side_effect=PermissionError):
+            resources = runner.resource_snapshot(reports)
+        self.assertIsNone(resources["recorder_change"])
 
     def test_gui_edit_matches_only_the_broader_baseline(self):
         """Report a GUI edit even if the older broader hash matches it."""

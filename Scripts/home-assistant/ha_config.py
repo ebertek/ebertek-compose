@@ -330,11 +330,11 @@ def check_target(args, expected, *, stopped=False):
     )
 
 
-def validation_assets(args, revision):
+def validation_assets(source, revision, overrides=None):
     """Read validation code and fixtures from the reviewed bundle commit."""
     require(revision, "Validation requires a reviewed Git revision")
-    top = Path(os.fsdecode(git(args.source, "rev-parse", "--show-toplevel").strip()))
-    folder = (args.source.resolve().relative_to(top) / "validation").as_posix()
+    top = Path(os.fsdecode(git(source, "rev-parse", "--show-toplevel").strip()))
+    folder = (source.resolve().relative_to(top) / "validation").as_posix()
     listing = git(top, "ls-tree", "-r", "-z", revision, "--", folder + "/")
     blobs = {}
     for row in listing.split(b"\0"):
@@ -347,7 +347,7 @@ def validation_assets(args, revision):
         blob = blobs.get(f"{folder}/{name}")
         require(blob, "Reviewed revision must contain all validation files")
         content = git(top, "cat-file", "blob", blob)
-        override = getattr(args, key)
+        override = getattr(overrides, key, None)
         require(
             not override or override.read_bytes() == content,
             "Supplied validation file differs from the reviewed revision",
@@ -881,7 +881,7 @@ def run(args):
             )
             target = inspect_target(args)[0]
             live_root = Path(target["path"])
-            assets = validation_assets(args, revision)
+            assets = validation_assets(args.source, revision, args)
             dependencies = dependency_paths(args, live_root)
             expected = validation_record(
                 revision, source, target, assets, dependency_hashes(dependencies)
