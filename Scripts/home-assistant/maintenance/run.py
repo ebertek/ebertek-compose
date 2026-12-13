@@ -32,6 +32,21 @@ YAML_CONFIG = (
     "operations-dashboard.yaml",
     "known_devices.yaml",
 )
+CONTAINER_FILE_HASH = """\
+import hashlib
+from pathlib import Path
+import stat
+import sys
+
+root = Path("/config")
+path = root / sys.argv[1]
+try:
+    if stat.S_ISREG(path.lstat().st_mode) and path.resolve(strict=True).is_relative_to(root):
+        with path.open("rb") as file:
+            print(hashlib.file_digest(file, "sha256").hexdigest())
+except (FileNotFoundError, NotADirectoryError):
+    pass
+"""
 RECONCILIATION_READER = """\
 import base64
 import hashlib
@@ -136,23 +151,33 @@ def hashes(managed=()):
                     paths.append(path)
     result = {}
     for path in sorted(set(paths)):
-        if (
-            not path.is_file()
-            or path.is_symlink()
-            or not path.resolve().is_relative_to(CONFIG)
-        ):
-            continue
         relative = str(path.relative_to(CONFIG))
         try:
+            if not stat.S_ISREG(path.lstat().st_mode) or not path.resolve(
+                strict=True
+            ).is_relative_to(CONFIG):
+                continue
             with path.open("rb") as file:
                 result[relative] = hashlib.file_digest(file, "sha256").hexdigest()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
         except PermissionError as error:
             digest = run(
-                "docker", "exec", CONTAINER, "sha256sum", "/config/" + relative
+                "docker",
+                "exec",
+                CONTAINER,
+                "python",
+                "-c",
+                CONTAINER_FILE_HASH,
+                relative,
             )
-            if digest.returncode or not re.match(rb"[a-f0-9]{64} ", digest.stdout):
+            fingerprint = digest.stdout.strip()
+            if digest.returncode or (
+                fingerprint and not re.fullmatch(rb"[a-f0-9]{64}", fingerprint)
+            ):
                 raise RuntimeError("Cannot fingerprint an in-scope file") from error
-            result[relative] = digest.stdout.split(maxsplit=1)[0].decode("ascii")
+            if fingerprint:
+                result[relative] = fingerprint.decode("ascii")
     return result
 
 

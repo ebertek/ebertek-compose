@@ -209,6 +209,37 @@ class DriftTest(unittest.TestCase):
             resources = runner.resource_snapshot(reports)
         self.assertIsNone(resources["recorder_change"])
 
+    def test_inaccessible_managed_path_is_checked_in_container(self):
+        """Distinguish a restricted directory from a genuinely missing file."""
+        relative = "packages/example.yaml"
+        path = runner.CONFIG / relative
+        original_lstat = Path.lstat
+        fingerprint = hashlib.sha256(self.adopted_bytes).hexdigest()
+
+        def guarded_lstat(candidate):
+            if candidate == path:
+                raise PermissionError
+            return original_lstat(candidate)
+
+        for output, present in ((f"{fingerprint}\n".encode(), True), (b"", False)):
+            with (
+                patch.object(Path, "lstat", guarded_lstat),
+                patch.object(
+                    runner, "run", return_value=CompletedProcess([], 0, output, b"")
+                ) as command,
+            ):
+                observed = runner.hashes([relative])
+            command.assert_called_once_with(
+                "docker",
+                "exec",
+                runner.CONTAINER,
+                "python",
+                "-c",
+                runner.CONTAINER_FILE_HASH,
+                relative,
+            )
+            self.assertEqual(observed.get(relative), fingerprint if present else None)
+
     def test_gui_edit_matches_only_the_broader_baseline(self):
         """Report a GUI edit even if the older broader hash matches it."""
         self.automation.write_bytes(self.previous_bytes)
