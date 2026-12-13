@@ -87,11 +87,28 @@ must be reconciled with the verified live target before reuse.
 ## Phase 5 maintenance
 
 On Pleiades, run the versioned maintenance runner against the installed
-Phase 5 checkers, baselines, and report directory.
+Home Assistant image, baselines and report directory.
 
 ```bash
 python3 /home/docker/ygg-compose/Scripts/home-assistant/maintenance/run.py
 ```
+
+The runner reads the editor and project regression checks directly from
+the private bundle at the adopted reconciliation commit. Publishing a
+newer bundle or editing a host copy does not change those checks. If the
+normal deployment checkout does not have the adopted commit, pass
+`--source /path/to/verified-ygg-compose/ygg-hass/ha-config` with a checkout
+that contains it. The runner stops if it cannot load the adopted checks.
+It uses the separate host `maintenance/inspect-config.py` for runtime
+reference inspection.
+
+For an existing host with a standalone `maintenance/run.py`, archive that
+file and the old `maintenance/check-local-patches.py` in private backup
+storage. Point the old `maintenance/run.py` entry point at the versioned
+runner with a symlink after the new runner is published. Keep the report
+directory, inspection script and both baseline files in place. Future
+editor and regression updates come from the adopted Git revision and
+require no checker copies on the host.
 
 The runner reads the adopted reconciliation baseline for managed files and
 the local `maintenance/approved-baseline.json` for the wider configuration

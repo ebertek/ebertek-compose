@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import runpy
 import stat
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from urllib.parse import urlencode
 
 PROJECT = Path("/volume2/docker/hass/modernization")
 HERE = PROJECT / "maintenance"
+SOURCE_ROOT = Path(__file__).resolve().parents[3]
 CONFIG = Path("/volume2/docker/hass/config")
 CONTAINER = "hass"
 YAML_CONFIG = (
@@ -30,6 +32,21 @@ YAML_CONFIG = (
     "operations-dashboard.yaml",
     "known_devices.yaml",
 )
+CONTAINER_FILE_HASH = """\
+import hashlib
+from pathlib import Path
+import stat
+import sys
+
+root = Path("/config")
+path = root / sys.argv[1]
+try:
+    if stat.S_ISREG(path.lstat().st_mode) and path.resolve(strict=True).is_relative_to(root):
+        with path.open("rb") as file:
+            print(hashlib.file_digest(file, "sha256").hexdigest())
+except (FileNotFoundError, NotADirectoryError):
+    pass
+"""
 RECONCILIATION_READER = """\
 import base64
 import hashlib
@@ -134,23 +151,33 @@ def hashes(managed=()):
                     paths.append(path)
     result = {}
     for path in sorted(set(paths)):
-        if (
-            not path.is_file()
-            or path.is_symlink()
-            or not path.resolve().is_relative_to(CONFIG)
-        ):
-            continue
         relative = str(path.relative_to(CONFIG))
         try:
+            if not stat.S_ISREG(path.lstat().st_mode) or not path.resolve(
+                strict=True
+            ).is_relative_to(CONFIG):
+                continue
             with path.open("rb") as file:
                 result[relative] = hashlib.file_digest(file, "sha256").hexdigest()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
         except PermissionError as error:
             digest = run(
-                "docker", "exec", CONTAINER, "sha256sum", "/config/" + relative
+                "docker",
+                "exec",
+                CONTAINER,
+                "python",
+                "-c",
+                CONTAINER_FILE_HASH,
+                relative,
             )
-            if digest.returncode or not re.match(rb"[a-f0-9]{64} ", digest.stdout):
+            fingerprint = digest.stdout.strip()
+            if digest.returncode or (
+                fingerprint and not re.fullmatch(rb"[a-f0-9]{64}", fingerprint)
+            ):
                 raise RuntimeError("Cannot fingerprint an in-scope file") from error
-            result[relative] = digest.stdout.split(maxsplit=1)[0].decode("ascii")
+            if fingerprint:
+                result[relative] = fingerprint.decode("ascii")
     return result
 
 
@@ -236,6 +263,12 @@ def main():
         "--log-since", default="24h", help="Docker log lookback window or timestamp"
     )
     parser.add_argument(
+        "--source",
+        type=Path,
+        default=SOURCE_ROOT / "ygg-hass" / "ha-config",
+        help="generated Git bundle containing the adopted reconciliation revision",
+    )
+    parser.add_argument(
         "--api-token-file",
         type=Path,
         help="optional existing mode-0600 HA token, sent only over container stdin",
@@ -272,7 +305,7 @@ def config_check():
     return config_rc, findings
 
 
-def validation_checks(api_token_file):
+def validation_checks(api_token_file, assets):
     """Run the configuration, editor, regression, and reference checks."""
     token = b""
     if api_token_file:
@@ -285,12 +318,8 @@ def validation_checks(api_token_file):
 
     config_rc, config_findings = config_check()
     editor_cmd = ("docker", "exec", "-i", CONTAINER, "python", "-")
-    editor_rc, editor_out, _ = dry_command(
-        editor_cmd, (PROJECT / "check-editor-compatibility.py").read_bytes()
-    )
-    patch_rc, patch_out, _ = dry_command(
-        editor_cmd, (HERE / "check-local-patches.py").read_bytes()
-    )
+    editor_rc, editor_out, _ = dry_command(editor_cmd, assets["editor"])
+    patch_rc, patch_out, _ = dry_command(editor_cmd, assets["regression"])
     mode = ("--live",) if token else ()
     inspection = (
         "docker",
@@ -387,8 +416,11 @@ def resource_snapshot(reports):
             db_files[file.name] = None
     earlier = sorted(reports.glob("20*.json"))
     db_change = None
-    if earlier:
-        prev = json.loads(earlier[-1].read_text())
+    try:
+        prev = json.loads(earlier[-1].read_text()) if earlier else None
+    except (FileNotFoundError, PermissionError):
+        prev = None
+    if prev is not None:
         previous_size = prev["resources"]["recorder_bytes"].get("home-assistant_v2.db")
         current_size = db_files["home-assistant_v2.db"]
         if previous_size is not None and current_size is not None:
@@ -406,6 +438,21 @@ def resource_snapshot(reports):
     }
 
 
+def adopted_checks(source, revision):
+    """Use the reconciler's immutable bundle reader for the maintenance checks."""
+    reconciler = runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / "ha_config.py")
+    )
+    try:
+        return reconciler["validation_assets"](source, revision)
+    except reconciler["ReconciliationError"] as error:
+        print(
+            "Cannot load the adopted revision's validation files from --source.",
+            file=sys.stderr,
+        )
+        raise RuntimeError("Adopted validation files unavailable") from error
+
+
 def check(args, reports):
     """Check the installed configuration and save a private maintenance report."""
     now = dt.datetime.now(dt.UTC)
@@ -415,7 +462,9 @@ def check(args, reports):
     reconciliation = reconciliation_baseline()
     managed = reconciliation["sha256"]
     before = hashes(managed)
-    validation, observed = validation_checks(args.api_token_file)
+    validation, observed = validation_checks(
+        args.api_token_file, adopted_checks(args.source, reconciliation["revision"])
+    )
     after = hashes(managed)
     final_image = run("docker", "inspect", "--format", "{{.Image}}", CONTAINER)
     validation["configuration_stable_during_run"] = before == after
