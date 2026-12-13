@@ -532,7 +532,7 @@ def validation_record(revision, source, target, assets, dependencies):
     }
 
 
-def prepared(expected, source, live, base, receipt, allow_additions=False):
+def prepared(expected, source, live, base, receipt):
     """Build an applicable plan only from matching validation and baseline evidence."""
     revision = expected["revision"]
     require(
@@ -542,8 +542,8 @@ def prepared(expected, source, live, base, receipt, allow_additions=False):
     old_names = set(base["files"]) if base else set()
     added = set(source) - old_names if base else set()
     require(
-        not (old_names - set(source)) and (not added or allow_additions),
-        "Allowlist changes need a separately reviewed baseline migration",
+        not (old_names - set(source)),
+        "Allowlist removals need a separately reviewed baseline migration",
     )
     require(
         not base or base.get("live") == live_identity(expected["target"]),
@@ -559,9 +559,18 @@ def prepared(expected, source, live, base, receipt, allow_additions=False):
         ),
         "Missing, unbased, live-only or concurrent content requires review",
     )
+    live_root = Path(expected["target"]["path"])
     for name in sorted(added):
-        path = confined(Path(expected["target"]["path"]), name)
+        path = confined(live_root, name)
         require(not path.exists() or path.is_file(), "Added path is not a regular file")
+        require(
+            all(
+                not parent.exists() or parent.is_dir()
+                for parent in path.parents
+                if parent.is_relative_to(live_root)
+            ),
+            "A parent of the added path is not a directory",
+        )
     return {
         "additions": sorted(added),
         "revision": revision,
@@ -597,7 +606,7 @@ def restore(args, live_target, target, expected):
         if data == current:
             continue
 
-        def recheck():
+        def recheck(name=name, path=path, current=current):
             check_target(args, live_target, stopped=True)
             require(
                 confined(live_root, name) == path
@@ -892,14 +901,13 @@ def run(args):
                 "Previous operation requires verification or rollback",
             )
             live = view(live_root, source)
-            plan = prepared(
-                expected,
-                source,
-                live,
-                base,
-                read_json(receipt_path),
-                allow_additions=getattr(args, "allow_additions", False),
+            require(
+                not base
+                or not (source.keys() - base["files"].keys())
+                or getattr(args, "allow_additions", False),
+                "Allowlist changes need a separately reviewed baseline migration",
             )
+            plan = prepared(expected, source, live, base, read_json(receipt_path))
             apply_plan(args, plan, source, live, base)
             return
 
