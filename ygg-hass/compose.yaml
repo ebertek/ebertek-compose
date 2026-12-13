@@ -565,7 +565,7 @@ services:
       BASE_URL: "https://vonage.ebi.nu"
       HA_BASE_URL: "http://hass:8123"
       LOG_LEVEL: "debug"
-      REDACT_LOGS: "false"
+      REDACT_LOGS: "true"
       VALIDATE_VONAGE_WEBHOOK_SIGNATURE: "true"
       VOICE_TTS_LEAD_IN_MS: "500"
       VOICE_TTS_LEAD_OUT_MS: "500"
