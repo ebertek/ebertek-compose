@@ -405,7 +405,7 @@ services:
       <<: [*env, *env-arr]
       RECYCLARR_API_KEY_FILE: "/run/secrets/recyclarr-api-key"
     hostname: recyclarr
-    image: "ghcr.io/recyclarr/recyclarr:9.0.0"
+    image: "ghcr.io/recyclarr/recyclarr:9.1.0"
     mac_address: "0e:be:00:da:00:62"
     networks:
       macvlan1:
