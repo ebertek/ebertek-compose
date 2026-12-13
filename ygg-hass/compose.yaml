@@ -180,6 +180,7 @@ services:
       - *tz
       - "/run/dbus:/run/dbus"
       - "/volume2/docker/hass/config:/config"
+      - "/volume2/docker/hass/media:/media"
 
   influxdb:
     <<: *common
