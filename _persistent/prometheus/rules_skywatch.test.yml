@@ -1,0 +1,58 @@
+---
+rule_files:
+  - rules_alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'hass_binary_sensor_state{job="hass",instance="example",entity="binary_sensor.skywatch_source_problem"}'
+        values: "1x60 0x10"
+    alert_rule_test:
+      - alertname: HomeAssistantSkywatchSourceProblem
+        eval_time: 29m
+        exp_alerts: []
+      - alertname: HomeAssistantSkywatchSourceProblem
+        eval_time: 30m
+        exp_alerts:
+          - exp_labels:
+              entity: binary_sensor.skywatch_source_problem
+              instance: example
+              job: hass
+              severity: warning
+            exp_annotations:
+              summary: "Home Assistant Skywatch has a source or calendar problem"
+              description: "Check the Skywatch evaluation timestamp, source freshness and event calendar renewal date."
+      - alertname: HomeAssistantSkywatchSourceProblem
+        eval_time: 31m
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'hass_binary_sensor_state{job="hass",entity="binary_sensor.unrelated_problem"}'
+        values: "1x65"
+    alert_rule_test:
+      - alertname: HomeAssistantSkywatchSourceProblem
+        eval_time: 31m
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'hass_sensor_timestamp_seconds{job="hass",instance="example",entity="sensor.skywatch_evaluation_time"}'
+        values: "0x110"
+    alert_rule_test:
+      - alertname: HomeAssistantSkywatchSourceProblem
+        eval_time: 50m
+        exp_alerts: []
+      - alertname: HomeAssistantSkywatchSourceProblem
+        eval_time: 51m
+        exp_alerts:
+          - exp_labels:
+              entity: sensor.skywatch_evaluation_time
+              instance: example
+              job: hass
+              severity: warning
+            exp_annotations:
+              summary: "Home Assistant Skywatch has a source or calendar problem"
+              description: "Check the Skywatch evaluation timestamp, source freshness and event calendar renewal date."

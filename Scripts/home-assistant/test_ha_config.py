@@ -334,6 +334,70 @@ class ReconciliationTest(unittest.TestCase):
                         ha.dependency_hashes({"custom_components": installed})
                     link.unlink()
 
+    def test_additive_migration_can_apply_finalize_and_rollback(self):
+        """Keep the former allowlist and missing-file evidence in the rollback journal."""
+        with self.transaction_fixture() as (
+            args,
+            target,
+            inspect,
+            original,
+            updated,
+            prior,
+        ):
+            added = "package/feature.yaml"
+            updated = dict(updated, **{added: b"feature: enabled\n"})
+            ha.write_json(args.source / "allowlist.json", list(updated))
+            ha.snapshot(args.source / "files", updated)
+            check_output(["git", "add", "."], cwd=args.source)
+            check_output(
+                [
+                    "git",
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.test",
+                    "commit",
+                    "-qm",
+                    "Synthetic additive migration",
+                ],
+                cwd=args.source,
+            )
+            args.ref = (
+                check_output(["git", "rev-parse", "HEAD"], cwd=args.source)
+                .decode()
+                .strip()
+            )
+            with patch.object(ha, "isolated"):
+                ha.run(args)
+
+            with self.assertRaisesRegex(ValueError, "Allowlist changes"):
+                self.approved_plan(args)
+            args.allow_additions = True
+            ha.snapshot(args.live, {added: b"unreviewed data\n"})
+            with self.assertRaisesRegex(ValueError, "requires review"):
+                self.approved_plan(args)
+            (args.live / added).unlink()
+            plan = self.approved_plan(args)
+            self.assertEqual(plan["allowlist_additions"], [added])
+            self.assertIn(added, plan["paths"])
+            args.operation = "apply"
+            inspect.return_value = (target, "running")
+            with self.assertRaisesRegex(ValueError, "Stop Home Assistant"):
+                ha.run(args)
+            inspect.return_value = (target, "exited")
+            ha.run(args)
+            self.assertEqual(ha.view(args.live, updated), updated)
+            args.operation = "finalize"
+            ha.run(args)
+            self.assertEqual(
+                ha.decode(ha.read_json(args.state / "baseline.json")["files"]), updated
+            )
+            args.operation = "rollback"
+            ha.run(args)
+            self.assertEqual(ha.view(args.live, original), original)
+            self.assertFalse((args.live / added).exists())
+            self.assertEqual(ha.read_json(args.state / "baseline.json"), prior)
+
     def test_running_container_blocks_writes_but_allows_zero_copy_adoption(self):
         """Require a stopped container only if an operation changes files."""
         with self.transaction_fixture() as (

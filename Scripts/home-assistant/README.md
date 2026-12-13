@@ -42,10 +42,14 @@ Status classifies unchanged, source-only, live-only, concurrent, equal
 independent changes, missing files, unbased files, and unexpected files in the
 source bundle. Unmanaged live paths are outside comparison scope. The first
 baseline requires byte-identical copies. An initial no-copy `apply` followed
-by `finalize` explicitly adopts that validated revision. The tool refuses
-file additions and removals during normal apply. Reconcile allowlist changes
-through a separately reviewed migration. Change new files and credentials
-through the appropriate owner workflow.
+by `finalize` explicitly adopts that validated revision. Normal apply requires the same
+allowlist as the adopted baseline. For a reviewed additive migration, pass
+`--allow-additions` to both `plan` and `apply`. Review the listed additions
+and approval fingerprint together. The tool accepts missing paths and
+byte-identical live copies for added entries. Conflicting paths, removals and
+missing previously managed files still require review. The transaction records
+which files were absent. Rollback removes only files installed by that
+transaction and leaves any newly created directories in place.
 
 For a GUI-only change, use `export --dry-run` then `export --output` with a
 fresh path directly under private state. Export runs Gitleaks and writes only the allowlisted

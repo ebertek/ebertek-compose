@@ -539,9 +539,11 @@ def prepared(expected, source, live, base, receipt):
         revision and receipt == expected,
         "Validate the exact source revision with the current image first",
     )
+    old_names = set(base["files"]) if base else set()
+    added = set(source) - old_names if base else set()
     require(
-        not base or set(base["files"]) == set(source),
-        "Allowlist changes need a separately reviewed baseline migration",
+        not (old_names - set(source)),
+        "Allowlist removals need a separately reviewed baseline migration",
     )
     require(
         not base or base.get("live") == live_identity(expected["target"]),
@@ -551,10 +553,26 @@ def prepared(expected, source, live, base, receipt):
     states = {k: reconcile(old.get(k), source[k], live[k]) for k in source}
     acceptable = {"unchanged", "source-only", "identical-changes", "unbased-identical"}
     require(
-        all(v in acceptable for v in states.values()),
+        all(
+            state in acceptable or name in added and state == "missing"
+            for name, state in states.items()
+        ),
         "Missing, unbased, live-only or concurrent content requires review",
     )
+    live_root = Path(expected["target"]["path"])
+    for name in sorted(added):
+        path = confined(live_root, name)
+        require(not path.exists() or path.is_file(), "Added path is not a regular file")
+        require(
+            all(
+                not parent.exists() or parent.is_dir()
+                for parent in path.parents
+                if parent.is_relative_to(live_root)
+            ),
+            "A parent of the added path is not a directory",
+        )
     return {
+        "additions": sorted(added),
         "revision": revision,
         "source": expected["source"],
         "live": fingerprints(live),
@@ -578,15 +596,66 @@ def restore(args, live_target, target, expected):
     )
     for name, data in target.items():
         path = confined(live_root, name)
-        current = path.read_bytes()
-        require(digest(current) == expected[name], "Concurrent live edit detected")
-        if data != current:
+        require(
+            not path.exists() or path.is_file(),
+            "Managed live path is not a regular file",
+        )
+        current = path.read_bytes() if path.is_file() else None
+        current_hash = digest(current) if current is not None else None
+        require(current_hash == expected[name], "Concurrent live edit detected")
+        if data == current:
+            continue
 
-            def recheck(path=path, current=current):
-                check_target(args, live_target, stopped=True)
-                require(path.read_bytes() == current, "Concurrent live edit detected")
+        def recheck(name=name, path=path, current=current):
+            check_target(args, live_target, stopped=True)
+            require(
+                confined(live_root, name) == path
+                and (
+                    path.read_bytes() == current
+                    if current is not None
+                    else not path.exists()
+                ),
+                "Concurrent live edit detected",
+            )
 
+        if data is None:
+            recheck()
+            path.unlink()
+            sync_directory(path.parent)
+        elif current is None:
+            recheck()
+            create_private_file(live_root, path, data, recheck)
+        else:
             write(path, data, preserve=True, before_replace=recheck)
+
+
+def create_private_file(root, path, content, recheck):
+    """Create an added file without replacing an intervening live path."""
+    parent = root
+    for part in path.relative_to(root).parts[:-1]:
+        child = parent / part
+        if not child.exists():
+            child.mkdir(mode=0o700)
+            owner = parent.stat()
+            actual = child.stat()
+            if (owner.st_uid, owner.st_gid) != (actual.st_uid, actual.st_gid):
+                os.chown(child, owner.st_uid, owner.st_gid)
+            sync_directory(parent)
+        parent = child
+    owner = parent.stat()
+    with tempfile.NamedTemporaryFile(dir=parent, delete=False) as out:
+        temp = Path(out.name)
+        try:
+            if (owner.st_uid, owner.st_gid) != (os.geteuid(), os.getegid()):
+                os.fchown(out.fileno(), owner.st_uid, owner.st_gid)
+            out.write(content)
+            out.flush()
+            os.fsync(out.fileno())
+            recheck()
+            os.link(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+    sync_directory(parent)
 
 
 def display_merge(args, base, source, live):
@@ -736,6 +805,7 @@ def apply_plan(args, plan, source, live, base):
                 {
                     "approval_fingerprint": approval,
                     "paths": changed,
+                    "allowlist_additions": plan["additions"],
                     "source_revision": plan["revision"],
                     "live_target": plan["target"]["path"],
                     "requires_stopped_container": bool(changed),
@@ -753,7 +823,7 @@ def apply_plan(args, plan, source, live, base):
         "backup-" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid4().hex[:8]
     )
     backup.mkdir(mode=0o700)
-    snapshot(backup, live)
+    snapshot(backup, {name: data for name, data in live.items() if data is not None})
     transaction = {
         "id": approval,
         "plan": plan,
@@ -831,6 +901,12 @@ def run(args):
                 "Previous operation requires verification or rollback",
             )
             live = view(live_root, source)
+            require(
+                not base
+                or not (source.keys() - base["files"].keys())
+                or getattr(args, "allow_additions", False),
+                "Allowlist changes need a separately reviewed baseline migration",
+            )
             plan = prepared(expected, source, live, base, read_json(receipt_path))
             apply_plan(args, plan, source, live, base)
             return
@@ -885,11 +961,19 @@ def main():
     )
     parser.add_argument("--container", default="hass")
     parser.add_argument("--scanner", default="gitleaks")
+    parser.add_argument(
+        "--allow-additions",
+        action="store_true",
+        help="Permit a reviewed additive allowlist migration for plan and apply",
+    )
     parser.add_argument("--approval")
     parser.add_argument("--dry-run", action="store_true")
     os.umask(0o077)
+    args = parser.parse_args()
+    if args.allow_additions and args.operation not in {"plan", "apply"}:
+        parser.error("--allow-additions applies to plan and apply only")
     try:
-        run(parser.parse_args())
+        run(args)
     except ReconciliationError as error:
         print("Stopped: " + str(error), file=sys.stderr)
         return 2

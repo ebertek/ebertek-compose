@@ -768,6 +768,18 @@ groups:
           summary: "Yggflare UniFi DNS reconciliation has not completed successfully"
           description: "Inspect redacted failure stages and pending ownership evidence. Never clear a pending journal automatically."
 
+      - alert: HomeAssistantSkywatchSourceProblem
+        expr: >-
+          (hass_binary_sensor_state{job="hass", entity="binary_sensor.skywatch_source_problem"} == 1)
+          or on (job, instance)
+          (time() - hass_sensor_timestamp_seconds{job="hass", entity="sensor.skywatch_evaluation_time"} > 1200)
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Home Assistant Skywatch has a source or calendar problem"
+          description: "Check the Skywatch evaluation timestamp, source freshness and event calendar renewal date."
+
       # These rules are inactive until their optional authenticated jobs exist.
       - alert: YggKumaMonitorDown
         expr: monitor_status{job="kuma"} == 0
