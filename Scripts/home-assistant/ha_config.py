@@ -346,13 +346,12 @@ def validation_assets(source, revision, overrides=None):
     for key, name in VALIDATION_FILES.items():
         blob = blobs.get(f"{folder}/{name}")
         require(blob, "Reviewed revision must contain all validation files")
-        content = git(top, "cat-file", "blob", blob)
+        assets[key] = git(top, "cat-file", "blob", blob)
         override = getattr(overrides, key, None)
         require(
-            not override or override.read_bytes() == content,
+            not override or override.read_bytes() == assets[key],
             "Supplied validation file differs from the reviewed revision",
         )
-        assets[key] = content
     return assets
 
 

@@ -48,6 +48,11 @@ class DriftTest(unittest.TestCase):
     editor_code = b"# adopted editor check\n"
     regression_code = b"# adopted regression check\n"
 
+    @property
+    def source(self):
+        """Locate the bundle source within the temporary fixture directory."""
+        return self.root / "source"
+
     def setUp(self):
         self.root = self.enterContext(temporary_root())
         maintenance = self.root / "maintenance"
@@ -79,7 +84,6 @@ class DriftTest(unittest.TestCase):
             maintenance / "inspect-config.py",
         ):
             fixture.write_text("# synthetic fixture\n")
-        self.source = self.root / "source"
         validation = self.source / "validation"
         validation.mkdir(parents=True)
         (validation / "check-editor-compatibility.py").write_bytes(self.editor_code)

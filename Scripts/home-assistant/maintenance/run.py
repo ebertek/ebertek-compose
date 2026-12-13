@@ -438,6 +438,21 @@ def resource_snapshot(reports):
     }
 
 
+def adopted_checks(source, revision):
+    """Use the reconciler's immutable bundle reader for the maintenance checks."""
+    reconciler = runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / "ha_config.py")
+    )
+    try:
+        return reconciler["validation_assets"](source, revision)
+    except reconciler["ReconciliationError"] as error:
+        print(
+            "Cannot load the adopted revision's validation files from --source.",
+            file=sys.stderr,
+        )
+        raise RuntimeError("Adopted validation files unavailable") from error
+
+
 def check(args, reports):
     """Check the installed configuration and save a private maintenance report."""
     now = dt.datetime.now(dt.UTC)
@@ -445,22 +460,11 @@ def check(args, reports):
     if image.returncode:
         raise RuntimeError("Cannot inspect the production Home Assistant container")
     reconciliation = reconciliation_baseline()
-    reconciler = runpy.run_path(
-        str(Path(__file__).resolve().parents[1] / "ha_config.py")
-    )
-    try:
-        assets = reconciler["validation_assets"](
-            args.source, reconciliation["revision"]
-        )
-    except reconciler["ReconciliationError"] as error:
-        print(
-            "Cannot load the adopted revision's validation files from --source.",
-            file=sys.stderr,
-        )
-        raise RuntimeError("Adopted validation files unavailable") from error
     managed = reconciliation["sha256"]
     before = hashes(managed)
-    validation, observed = validation_checks(args.api_token_file, assets)
+    validation, observed = validation_checks(
+        args.api_token_file, adopted_checks(args.source, reconciliation["revision"])
+    )
     after = hashes(managed)
     final_image = run("docker", "inspect", "--format", "{{.Image}}", CONTAINER)
     validation["configuration_stable_during_run"] = before == after
