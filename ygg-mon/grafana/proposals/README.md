@@ -6,7 +6,7 @@ this proposal only publishes the patch for review.
 
 After separate approval for provisioning, apply the patch in a source
 branch and review a new activation PR. Rebase the patch if the active
-dashboard has moved.  Verify the panel queries, original fourteen panels,
+dashboard has moved. Verify the panel queries, original fourteen panels,
 dashboard UID and current datasource binding before publishing. Roll back
 by reverting the activation change. Confirm the next provisioning poll
 and UI version. The Git revert establishes only the source revision.
