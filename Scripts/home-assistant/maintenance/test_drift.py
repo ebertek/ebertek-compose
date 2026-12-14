@@ -183,8 +183,10 @@ class DriftTest(unittest.TestCase):
             "-qm",
             "Update regression",
         )
+        import_path = sys.path.copy()
         code, _ = self.report()
         self.assertEqual(code, 0)
+        self.assertEqual(sys.path, import_path)
         executed = [
             call.args[1] for call in self.dry_run.call_args_list if len(call.args) > 1
         ]
