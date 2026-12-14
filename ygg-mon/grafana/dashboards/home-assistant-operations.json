@@ -4,7 +4,7 @@
   "tags": ["home-assistant", "reliability", "energy"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "1m",
   "time": {
     "from": "now-6h",
@@ -697,6 +697,125 @@
           },
           "expr": "sum(increase(prometheus_notifications_errors_total{job=\"prometheus\"}[1h]))",
           "legendFormat": "Prometheus notification errors",
+          "instant": false,
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Home Assistant scrape observation age",
+      "description": "Age of the latest outside observation of each scrape result. A fresh failed scrape is still an observation. See the reachability panel for success. Missing source data stays blank.",
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "expr": "time() - timestamp(up{job=\"hass\"})",
+          "legendFormat": "{{instance}}",
+          "instant": false,
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Home Assistant scrape observations in 6 hours",
+      "description": "One series per target. Includes healthy and failed scrapes. Expected count follows the declared 60-second interval. Compare to observed samples with normal boundary jitter. Missing targets stay absent.",
+      "gridPos": {
+        "x": 12,
+        "y": 39,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "expr": "count_over_time(up{job=\"hass\"}[6h])",
+          "legendFormat": "{{instance}} observed",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "expr": "vector(360)",
+          "legendFormat": "Expected at 60 s",
+          "instant": false,
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Selected temperature state age",
+      "description": "Age of Home Assistant state updates for the selected available temperature series. Identical reports may leave this unchanged. This is not the sensor last-reported timestamp or a delivery receipt. Unavailable series stay absent.",
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "expr": "time() - (hass_last_updated_time_seconds{job=\"hass\",entity=~\"$temperature_entity\"} and on (job, instance, entity) (hass_entity_available{job=\"hass\"} == 1) and on (job, instance, entity) hass_sensor_temperature_celsius{job=\"hass\"})",
+          "legendFormat": "{{entity}}",
           "instant": false,
           "range": true
         }
