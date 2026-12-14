@@ -200,7 +200,7 @@ sensor:
           const float alpha_mean = 0.001f;
 
           mean = (1.0f - alpha_mean) * mean
-               + alpha_mean * x;
+              + alpha_mean * x;
 
           // Absolute deviation from DC baseline.
           const float dev = fabsf(x - mean);
