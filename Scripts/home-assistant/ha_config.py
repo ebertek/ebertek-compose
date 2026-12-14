@@ -18,15 +18,20 @@ from difflib import unified_diff
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
-FORBIDDEN = {
-    "secrets.yaml",
-    "known_devices.yaml",
-    "backups",
-    "logs",
-    "traces",
-    "recovery",
-}
-EXTENSIONS = {".yaml", ".yml", ".jinja", ".md"}
+from ha_config_files import (
+    ReconciliationError,
+    canonical,
+    component_domain,
+    confined,
+    digest,
+    members,
+    missing_files,
+    require,
+    validate_components,
+    verify_migration_paths,
+    view,
+)
+
 RELOAD_REQUIRED = {"configuration.yaml", "custom_templates", "custom_components"}
 VALIDATION_FILES = {
     "editor": "check-editor-compatibility.py",
@@ -45,72 +50,9 @@ VALIDATION_CHECKS = [
 DEPENDENCY_DIRS = ("custom_components", "deps")
 
 
-class ReconciliationError(ValueError):
-    """An expected refusal whose message contains no configuration data."""
-
-
-def require(condition, message):
-    """Stop before any write when a required invariant is false."""
-    if not condition:
-        raise ReconciliationError(message)
-
-
-def digest(value):
-    """Fingerprint file bytes using SHA-256."""
-    return hashlib.sha256(value).hexdigest()
-
-
-def canonical(value):
-    """Encode stable JSON for private records and fingerprints."""
-    return (json.dumps(value, sort_keys=True, indent=2) + "\n").encode()
-
-
 def read_json(path, default=None):
     """Read an optional private JSON record."""
     return json.loads(path.read_bytes()) if path.is_file() else default
-
-
-def component_domain(name):
-    """Allow only named top-level Python modules and HA manifests in a domain."""
-    match = re.fullmatch(
-        r"custom_components/([a-z][a-z0-9_]*)/(?:[a-z_][a-z0-9_]*\.py|manifest\.json)",
-        name,
-    )
-    return match[1] if match else None
-
-
-def safe_name(name):
-    """Restrict the bundle to relative configuration paths."""
-    parts = PurePosixPath(name).parts
-    return (
-        parts
-        and name == "/".join(parts)
-        and bool(re.fullmatch(r"[a-zA-Z0-9 _./-]+", name))
-        and all(
-            part not in ("/", "..")
-            and not part.startswith(".")
-            and part.casefold() not in FORBIDDEN
-            for part in parts
-        )
-        and (
-            component_domain(name) is not None
-            if parts[0] == "custom_components"
-            else PurePosixPath(name).suffix in EXTENSIONS
-        )
-    )
-
-
-def members(manifest):
-    """Validate and sort the exact source allowlist."""
-    names = json.loads(manifest)
-    require(
-        isinstance(names, list)
-        and names
-        and all(isinstance(n, str) and safe_name(n) for n in names)
-        and len(names) == len(set(names)),
-        "Invalid allowlist",
-    )
-    return sorted(names)
 
 
 def command(*args, stdin=None, timeout=180):
@@ -125,43 +67,6 @@ def git(path, *args):
     result = command("git", "-C", str(path), *args)
     require(result.returncode == 0, "Git could not read the selected source")
     return result.stdout
-
-
-def confined(root, name):
-    """Resolve a managed relative path without accepting symlinks."""
-    parts = PurePosixPath(name).parts
-    require(
-        parts and not any(part in ("/", "..") for part in parts), "Invalid managed path"
-    )
-    path = root
-    require(not path.is_symlink(), "Symlink used as a managed root")
-    for part in PurePosixPath(name).parts:
-        path /= part
-        require(not path.is_symlink(), "Symlink in a managed path")
-    return path
-
-
-def view(root, names):
-    """Read the selected file bytes and preserve missing-file evidence."""
-    return {
-        name: path.read_bytes() if path.is_file() else None
-        for name in names
-        if (path := confined(root, name))
-    }
-
-
-def missing_files(root, files):
-    """List bundle paths that are outside the allowlist or unsafe."""
-    require(
-        not root.is_symlink() and root.is_dir(),
-        "Bundle files directory is missing or unsafe",
-    )
-    entries = [p for p in root.rglob("*") if not p.is_dir() or p.is_symlink()]
-    return sorted(
-        p.relative_to(root).as_posix()
-        for p in entries
-        if p.is_symlink() or p.relative_to(root).as_posix() not in files
-    )
 
 
 def bundle(path, ref=None):
@@ -292,30 +197,6 @@ def snapshot(root, files):
         path = confined(root, name)
         path.parent.mkdir(parents=True, exist_ok=True)
         write(path, value)
-
-
-def validate_components(files):
-    """Check that each selected custom integration is a complete code bundle."""
-    domains = {component_domain(name) for name in files} - {None}
-    for domain in sorted(domains):
-        root = f"custom_components/{domain}"
-        manifest = json.loads(files.get(f"{root}/manifest.json") or b"null")
-        require(
-            isinstance(manifest, dict)
-            and manifest.get("domain") == domain
-            and isinstance(manifest.get("version"), str)
-            and manifest["version"]
-            and f"{root}/__init__.py" in files,
-            "Managed component requires its initializer and matching versioned manifest",
-        )
-    for name, value in files.items():
-        if component_domain(name) and name.endswith(".py"):
-            try:
-                compile(value, name, "exec")
-            except SyntaxError as error:
-                raise ReconciliationError(
-                    "Managed component Python did not compile"
-                ) from error
 
 
 def scan(scanner, root):
@@ -576,7 +457,7 @@ def isolated(args, source, assets, dependencies, receipt):
             run_isolated_check(label, script, stdin, mounts, receipt["target"]["image"])
 
 
-def validation_record(revision, source, target, assets, dependencies, obsolete=()):
+def validation_record(revision, source, target, assets, dependencies):
     """Bind a full validation pass to its exact inputs and live target."""
     return {
         "revision": revision,
@@ -584,76 +465,56 @@ def validation_record(revision, source, target, assets, dependencies, obsolete=(
         "target": target,
         "assets": fingerprints(assets),
         "dependencies": dependencies,
-        "obsolete_components": sorted(obsolete),
         "checks": VALIDATION_CHECKS,
     }
 
 
-def prepared(expected, source, live, base, receipt, *, options=None):
+def prepared(expected, source, live, base, receipt):
     """Build an applicable plan only from matching validation and baseline evidence."""
     revision = expected["revision"]
     require(
         revision and receipt == expected,
         "Validate the exact source revision with the current image first",
     )
-    old_names = set(base["files"]) if base else set()
-    additions_enabled = getattr(options, "allow_additions", False)
-    added = (
-        set(source) - old_names
-        if base
-        else {name for name in source if additions_enabled and component_domain(name)}
-    )
-    removed = old_names - set(source)
-    require(
-        not removed
-        or (
-            removed == set(expected.get("obsolete_components", ()))
-            and getattr(options, "allow_component_removals", False)
-        ),
-        "Allowlist removals need explicit reviewed component removal approval",
-    )
     require(
         not base or base.get("live") == live_identity(expected["target"]),
         "Baseline belongs to a different live directory",
     )
     old = decode(base["files"]) if base else {}
-    repair = {
+    added = (
+        set(source) - old.keys()
+        if base
+        else {name for name in source if component_domain(name) and live[name] is None}
+    )
+    removed = old.keys() - source.keys()
+    require(
+        removed == set(expected.get("obsolete_components", ())),
+        "Obsolete paths differ from the validated candidate",
+    )
+    repairs = {
         name
         for name in old.keys() & source.keys()
-        if component_domain(name)
-        and live[name] is None
-        and old[name] == source[name]
-        and getattr(options, "repair_missing_components", False)
+        if component_domain(name) and live[name] is None and old[name] == source[name]
     }
     require(
         all(live[name] in (None, old[name]) for name in removed),
         "Obsolete managed component file has an unrelated edit",
     )
-    states = {k: reconcile(old.get(k), source[k], live[k]) for k in source}
     acceptable = {"unchanged", "source-only", "identical-changes", "unbased-identical"}
     require(
         all(
-            state in acceptable or name in added | repair and state == "missing"
-            for name, state in states.items()
+            reconcile(old.get(name), data, live[name]) in acceptable
+            or name in added | repairs
+            and live[name] is None
+            for name, data in source.items()
         ),
         "Missing, unbased, live-only or concurrent content requires review",
     )
-    live_root = Path(expected["target"]["path"])
-    for name in sorted(added | repair | removed):
-        path = confined(live_root, name)
-        require(not path.exists() or path.is_file(), "Added path is not a regular file")
-        require(
-            all(
-                not parent.exists() or parent.is_dir()
-                for parent in path.parents
-                if parent.is_relative_to(live_root)
-            ),
-            "A parent of the added path is not a directory",
-        )
+    verify_migration_paths(Path(expected["target"]["path"]), added | repairs | removed)
     return {
         "additions": sorted(added),
         "obsolete_components": sorted(removed),
-        "repairs": sorted(repair),
+        "repairs": sorted(repairs),
         "revision": revision,
         "source": expected["source"],
         "live": fingerprints(live),
@@ -661,6 +522,33 @@ def prepared(expected, source, live, base, receipt, *, options=None):
         "target": expected["target"],
         "validation": digest(canonical(expected)),
     }
+
+
+def obsolete_components(source, base):
+    """Identify obsolete adopted paths that must be omitted from validation."""
+    removed = set(base["files"]) - set(source) if base else set()
+    require(
+        all(component_domain(name) for name in removed),
+        "Allowlist removals need a separately reviewed baseline migration",
+    )
+    return sorted(removed)
+
+
+def check_migration_options(args, plan):
+    """Require the flag matching each migration in both plan and apply."""
+    require(
+        not plan["additions"] or getattr(args, "allow_additions", False),
+        "Allowlist changes need a separately reviewed baseline migration",
+    )
+    require(
+        not plan["obsolete_components"]
+        or getattr(args, "allow_component_removals", False),
+        "Allowlist removals need explicit reviewed component removal approval",
+    )
+    require(
+        not plan["repairs"] or getattr(args, "repair_missing_components", False),
+        "Missing component files require explicit reviewed repair approval",
+    )
 
 
 def live_identity(target):
@@ -974,19 +862,13 @@ def run(args):
             assets = validation_assets(args.source, revision, args)
             dependencies = dependency_paths(args, live_root)
             validate_components(source)
-            removed = set(base["files"]) - set(source) if base else set()
-            require(
-                all(component_domain(name) for name in removed),
-                "Allowlist removals need a separately reviewed baseline migration",
-            )
             expected = validation_record(
                 revision,
                 source,
                 target,
                 assets,
                 dependency_hashes(dependencies),
-                removed,
-            )
+            ) | {"obsolete_components": obsolete_components(source, base)}
             if args.operation == "validate":
                 isolated(args, source, assets, dependencies, expected)
                 check_target(args, target)
@@ -1001,16 +883,9 @@ def run(args):
                 not pending or pending.get("finalized"),
                 "Previous operation requires verification or rollback",
             )
-            live = view(live_root, set(source) | removed)
-            require(
-                not base
-                or not (source.keys() - base["files"].keys())
-                or getattr(args, "allow_additions", False),
-                "Allowlist changes need a separately reviewed baseline migration",
-            )
-            plan = prepared(
-                expected, source, live, base, read_json(receipt_path), options=args
-            )
+            live = view(live_root, set(source) | set(expected["obsolete_components"]))
+            plan = prepared(expected, source, live, base, read_json(receipt_path))
+            check_migration_options(args, plan)
             apply_plan(args, plan, source, live, base)
             return
 
