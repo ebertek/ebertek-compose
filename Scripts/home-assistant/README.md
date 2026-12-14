@@ -130,3 +130,54 @@ action needs a distinct approval fingerprint, restricted roles, caller and
 revision auditing, and the same deployment preflight. There is no hook from
 routine source sync, stack deployment or a resource sync. Do not put an apply
 or rollback action on a schedule.
+
+## Managed custom integrations
+
+Use the same exact `files/` allowlist for a private, source-owned custom
+integration. The supported paths are `custom_components/<domain>/manifest.json`
+and explicitly named top-level `.py` modules within that domain. A matching
+versioned manifest and `__init__.py` are required. Git supplies immutable
+100644 blobs and the validator binds content hashes to the revision, installed
+image, dependency snapshot and exact target. Version code independently of its
+Home Assistant activation configuration. Do not have a package manager and this
+tool both write the same integration paths.
+
+The disconnected validator overlays candidate code on the copied installed
+`custom_components` directory and excludes any explicitly obsolete managed
+paths from that copy. Other installed integrations remain available to the
+configuration check. No validation mount points into the live directory.
+The private bundle can exercise its dormant integration with an installed-image
+fixture before separately approving an activation configuration change.
+
+- **Install:** use the usual `--allow-additions` approval sequence for the
+  exact paths. With no adopted baseline, this flag may also restore missing
+  component code from Git if the other managed live files already match their
+  reviewed revision. An existing, differing file is a conflict.
+- **Inspect and repair:** a repeated plan against the same adopted revision
+  and identical files reports `NOOP`. If expected component files are missing,
+  revalidate and use `--repair-missing-components` for the reviewed plan and
+  apply. The selected file must match its adopted bytes. A file changed in
+  place, a mixed repair and upgrade of that same path, or a non-regular path
+  requires review. The option never overwrites a locally edited component.
+- **Upgrade or roll back:** validate the selected immutable candidate, stop HA
+  during the approved file transaction, then start separately and verify.
+  Roll back only against the recorded transaction fingerprint and target. The
+  backups and journal preserve existing bytes and their absence. HA runtime
+  state remains backed up and restored separately. A rollback of source code
+  does not migrate or replace runtime state.
+- **Retire:** approve deactivation and verify the component is no longer loaded
+  before approving removal of its exact obsolete allowlist paths. To retire an
+  owned file, remove it from both the source tree and allowlist, validate, and
+  use `--allow-component-removals` for plan and apply. The source change alone
+  does not remove live files. The tool removes only formerly adopted component
+  paths that still match the old bytes, preserves absent files and unrelated
+  code, and does not prune directories. Rollback restores the prior manifest,
+  module bytes and baseline as appropriate.
+- **Replacement host:** restore the encrypted application data and HA backup
+  as appropriate, including its registry, secrets and private `.storage`
+  checkpoints. Recover the reviewed merged Git revision and verify the HA
+  image. Archive the old mount-bound reconciliation state in private recovery
+  evidence. Adopt the verified replacement target with a separate private
+  state directory and approved additions where managed code is absent. A
+  stale checkpoint never becomes a fresh sample. Do not use the former host's
+  device/inode binding as authorization to write the replacement.

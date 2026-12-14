@@ -440,9 +440,13 @@ def resource_snapshot(reports):
 
 def adopted_checks(source, revision):
     """Use the reconciler's immutable bundle reader for the maintenance checks."""
-    reconciler = runpy.run_path(
-        str(Path(__file__).resolve().parents[1] / "ha_config.py")
-    )
+    tool_directory = Path(__file__).resolve().parents[1]
+    # run_path on a file does not add its directory to the import path.
+    sys.path.insert(0, str(tool_directory))
+    try:
+        reconciler = runpy.run_path(str(tool_directory / "ha_config.py"))
+    finally:
+        sys.path.pop(0)
     try:
         return reconciler["validation_assets"](source, revision)
     except reconciler["ReconciliationError"] as error:

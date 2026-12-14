@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import ha_config as ha
+from ha_config_files import safe_name
 
 
 class ReconciliationTest(unittest.TestCase):
@@ -511,6 +512,61 @@ class ReconciliationTest(unittest.TestCase):
             ha.display_merge(args, {"files": ha.encode(original)}, source, live)
             self.assertIn(b"<<<<<<< live", (args.output / "scripts.yaml").read_bytes())
             self.assertEqual(live["scripts.yaml"], b"title: live\n")
+
+
+class ComponentFilesTest(unittest.TestCase):
+    """Check executable ownership and the isolated dependency overlay."""
+
+    def test_only_named_component_code_is_admitted(self):
+        """Keep the executable scope narrower than other configuration paths."""
+        root = "custom_components/local_example/"
+        for name in (
+            "script.py",
+            root + "__pycache__/source.py",
+            root + "tokens.json",
+            root + "secrets.yaml",
+            "custom_components/manifest.json",
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(safe_name(name))
+        files = {
+            root + "__init__.py": b"PASS = True\n",
+            root + "manifest.json": b'{"domain":"local_example","version":"1.0"}',
+        }
+        self.assertTrue(all(safe_name(name) for name in files))
+        ha.validate_components(files)
+        with self.assertRaisesRegex(ValueError, "matching versioned manifest"):
+            ha.validate_components({root + "__init__.py": b"PASS = True\n"})
+        with self.assertRaisesRegex(ValueError, "did not compile"):
+            ha.validate_components(files | {root + "invalid.py": b"not valid ="})
+
+    def test_validation_overlay_retains_unmanaged_dependencies(self):
+        """Validate candidate bytes, with exact obsolete paths excluded in the snapshot."""
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            installed, staging = root / "installed", root / "staging"
+            staging.mkdir()
+            dependencies = {"custom_components": installed / "custom_components"}
+            owned = "custom_components/local_example/__init__.py"
+            obsolete = "custom_components/local_example/obsolete.py"
+            other = "custom_components/another/__init__.py"
+            ha.snapshot(
+                installed, {owned: b"previous", obsolete: b"old", other: b"keep"}
+            )
+            ha.dependency_mounts(
+                staging,
+                dependencies,
+                ha.dependency_hashes(dependencies),
+                {owned: b"candidate", obsolete: None},
+            )
+            self.assertEqual(
+                ha.view(staging, (owned, obsolete, other)),
+                {owned: b"candidate", obsolete: None, other: b"keep"},
+            )
+            self.assertEqual(
+                ha.view(installed, (owned, obsolete, other)),
+                {owned: b"previous", obsolete: b"old", other: b"keep"},
+            )
 
 
 if __name__ == "__main__":
