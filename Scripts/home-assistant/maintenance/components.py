@@ -174,6 +174,84 @@ def _store_identity(row):
     return row.get("id"), repository.casefold() if isinstance(repository, str) else None
 
 
+def _repository_paths(managed):
+    owned = {}
+    for name, fingerprint in managed.items():
+        path = PurePosixPath(name)
+        if path.parts[0] == BASE:
+            relative = PurePosixPath(*path.parts[2:]).as_posix()
+            owned.setdefault(path.parts[1], {})[relative] = ("file", fingerprint)
+    return owned
+
+
+def _community_release(expected, found, installed):
+    prior = expected.get("store", {})
+    if (
+        not installed
+        or None in _store_identity(prior)
+        or (_store_identity(installed) != _store_identity(prior))
+    ):
+        return ["installed community repository identity differs"], None
+    if all(installed[key] == prior.get(key) for key in ("release", "commit")):
+        return [], None
+    changed_modes = found["permissions_sha256"] != expected["permissions_sha256"]
+    unchanged_tree = (
+        found["tree_sha256"] == expected["tree_sha256"] and not changed_modes
+    )
+    matching_new_release = (
+        installed["release"] != prior.get("release")
+        and installed["commit"] != prior.get("commit")
+        and _release_matches_manifest(found, installed)
+    )
+    if unchanged_tree or matching_new_release:
+        return [], {
+            "previous": prior,
+            "installed": installed,
+            "permissions_changed": changed_modes,
+        }
+    return ["new community revision lacks a matching release and manifest"], None
+
+
+def _check_owner(expected, found, installed, strict, inventory):
+    category = expected.get("ownership")
+    issues = []
+    if strict is not None or category == "repository":
+        if category != "repository" or strict is None or installed:
+            issues.append("repository ownership conflict")
+        if {k: tuple(v) for k, v in found["paths"].items()} != strict:
+            issues.append("repository-managed paths or bytes differ")
+    elif category == "community":
+        return _community_release(expected, found, installed)
+    elif category == "alias":
+        parent = inventory.get(expected.get("parent"), {})
+        if parent.get("ownership") != "community":
+            issues.append("unknown community alias parent")
+        if found.get("target") != expected.get("target") or installed:
+            issues.append("community alias target or owner differs")
+    elif category != "unmanaged" or installed:
+        issues.append("unmanaged ownership conflict")
+    return issues, None
+
+
+def _check_tree(expected, found, transition):
+    issues = [
+        f"{field} differs"
+        for field in ("kind", "domain", "root_permissions")
+        if found.get(field) != expected.get(field)
+    ]
+    if found.get("unsafe_paths"):
+        issues.append("unsafe ownership modes, special files, or links")
+    if transition is not None:
+        return issues
+    if found["permissions_sha256"] != expected.get("permissions_sha256"):
+        issues.append("file permissions or ownership differ")
+    if expected.get("ownership") in ("unmanaged", "community") and (
+        found["tree_sha256"] != expected.get("tree_sha256")
+    ):
+        issues.append("installed bytes changed without an approved community release")
+    return issues
+
+
 def compare_components(approved, current, managed):
     """Keep package lifecycle observations separate from unexplained changes."""
     if approved.get("schema") != 1 or not isinstance(approved.get("entries"), dict):
@@ -181,16 +259,7 @@ def compare_components(approved, current, managed):
     inventory = approved["entries"]
     entries = current["entries"]
     stores = current["stores"]
-    owned = {}
-    for name, fingerprint in managed.items():
-        path = PurePosixPath(name)
-        if path.parts[0] == BASE:
-            owned.setdefault(path.parts[1], {})[
-                path.relative_to(PurePosixPath(*path.parts[:2])).as_posix()
-            ] = (
-                "file",
-                fingerprint,
-            )
+    owned = _repository_paths(managed)
     problems = {}
     lifecycle = {}
     observations = {}
@@ -200,82 +269,24 @@ def compare_components(approved, current, managed):
     ):
         expected = inventory.get(name)
         found = entries.get(name)
-        actual_store = stores.get(name)
-        issues = problems.setdefault(name, [])
         if expected is None:
-            issues.append("absent from approved inventory")
-        if found is None:
-            issues.append("installed component or artifact missing")
-        if not expected or not found:
-            continue
-        category = expected.get("ownership")
-        observations[name] = {
-            key: found.get(key) for key in ("kind", "version", "tree_sha256")
-        }
-        if found.get("unsafe_paths"):
-            issues.append("unsafe ownership modes, special files, or links")
-        for field in ("kind", "domain", "root_permissions"):
-            if found.get(field) != expected.get(field):
-                issues.append(f"{field} differs")
-        if name in owned or category == "repository":
-            if category != "repository" or name not in owned or actual_store:
-                issues.append("repository ownership conflict")
-            if {k: tuple(v) for k, v in found["paths"].items()} != owned.get(name):
-                issues.append("repository-managed paths or bytes differ")
-        elif category == "community":
-            prior = expected.get("store", {})
-            if (
-                not actual_store
-                or None in _store_identity(prior)
-                or (_store_identity(actual_store) != _store_identity(prior))
-            ):
-                issues.append("installed community repository identity differs")
-            elif any(
-                actual_store[key] != prior.get(key) for key in ("release", "commit")
-            ):
-                unchanged_tree = all(
-                    found[key] == expected.get(key)
-                    for key in ("tree_sha256", "permissions_sha256")
-                )
-                matching_new_release = (
-                    actual_store["release"] != prior.get("release")
-                    and actual_store["commit"] != prior.get("commit")
-                    and _release_matches_manifest(found, actual_store)
-                )
-                if unchanged_tree or matching_new_release:
-                    lifecycle[name] = {
-                        "previous": prior,
-                        "installed": actual_store,
-                        "permissions_changed": found["permissions_sha256"]
-                        != expected["permissions_sha256"],
-                    }
-                else:
-                    issues.append(
-                        "new community revision lacks a matching release and manifest"
-                    )
-        elif category == "alias":
-            parent = expected.get("parent")
-            if (
-                parent not in inventory
-                or inventory[parent].get("ownership") != "community"
-            ):
-                issues.append("unknown community alias parent")
-            if found.get("target") != expected.get("target") or actual_store:
-                issues.append("community alias target or owner differs")
-        elif category != "unmanaged" or actual_store:
-            issues.append("unmanaged ownership conflict")
-
-        if name not in lifecycle:
-            if found["permissions_sha256"] != expected.get("permissions_sha256"):
-                issues.append("file permissions or ownership differ")
-            if category in ("unmanaged", "community") and (
-                found["tree_sha256"] != expected.get("tree_sha256")
-            ):
-                issues.append(
-                    "installed bytes changed without an approved community release"
-                )
+            problems[name] = ["absent from approved inventory"]
+        elif found is None:
+            problems[name] = ["installed component or artifact missing"]
+        else:
+            issues, transition = _check_owner(
+                expected, found, stores.get(name), owned.get(name), inventory
+            )
+            issues.extend(_check_tree(expected, found, transition))
+            if issues:
+                problems[name] = issues
+            elif transition is not None:
+                lifecycle[name] = transition
+            observations[name] = {
+                key: found.get(key) for key in ("kind", "version", "tree_sha256")
+            }
     return {
-        "unexpected": {name: issues for name, issues in problems.items() if issues},
+        "unexpected": problems,
         "lifecycle_updates": lifecycle,
         "observed": observations,
     }
@@ -305,8 +316,7 @@ def main():
             item.get("tree_sha256") != reference.get("tree_sha256")
             or item.get("permissions_sha256") != reference.get("permissions_sha256")
             or current["stores"].get(name) != reference.get("store")
-            or not item
-            or not reference
+            or not (item and reference)
             or item["unsafe_paths"]
         ):
             changes.append(name)

@@ -153,36 +153,40 @@ def hashes(managed=(), *, check_components=True):
                     ".jinja",
                 ):
                     paths.append(path)
-    result = {}
-    for path in sorted(set(paths)):
-        relative = str(path.relative_to(CONFIG))
-        try:
-            if not stat.S_ISREG(path.lstat().st_mode) or not path.resolve(
-                strict=True
-            ).is_relative_to(CONFIG):
-                continue
+    return {
+        str(path.relative_to(CONFIG)): digest
+        for path in sorted(set(paths))
+        if (digest := file_fingerprint(path))
+    }
+
+
+def file_fingerprint(path):
+    """Read managed files with the container fallback for restrictive modes."""
+    try:
+        if stat.S_ISREG(path.lstat().st_mode) and path.resolve(
+            strict=True
+        ).is_relative_to(CONFIG):
             with path.open("rb") as file:
-                result[relative] = hashlib.file_digest(file, "sha256").hexdigest()
-        except (FileNotFoundError, NotADirectoryError):
-            continue
-        except PermissionError as error:
-            digest = run(
-                "docker",
-                "exec",
-                CONTAINER,
-                "python",
-                "-c",
-                CONTAINER_FILE_HASH,
-                relative,
-            )
-            fingerprint = digest.stdout.strip()
-            if digest.returncode or (
-                fingerprint and not re.fullmatch(rb"[a-f0-9]{64}", fingerprint)
-            ):
-                raise RuntimeError("Cannot fingerprint an in-scope file") from error
-            if fingerprint:
-                result[relative] = fingerprint.decode("ascii")
-    return result
+                return hashlib.file_digest(file, "sha256").hexdigest()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except PermissionError as error:
+        digest = run(
+            "docker",
+            "exec",
+            CONTAINER,
+            "python",
+            "-c",
+            CONTAINER_FILE_HASH,
+            str(path.relative_to(CONFIG)),
+        )
+        fingerprint = digest.stdout.strip()
+        if digest.returncode or (
+            fingerprint and not re.fullmatch(rb"[a-f0-9]{64}", fingerprint)
+        ):
+            raise RuntimeError("Cannot fingerprint an in-scope file") from error
+        return fingerprint.decode("ascii") or None
+    return None
 
 
 def reconciliation_baseline():
@@ -394,9 +398,7 @@ def validation_failed(validation):
     )
 
 
-def compare_baselines(
-    after, managed, change_reference, validation, now, component_report
-):
+def compare_baselines(after, managed, change_reference, validation, component_report):
     """Report drift and optionally update only the broader baseline."""
     baseline_path = HERE / "approved-baseline.json"
     baseline = json.loads(baseline_path.read_text()) if baseline_path.is_file() else {}
@@ -420,7 +422,7 @@ def compare_baselines(
         save(
             baseline_path,
             {
-                "recorded_at": now.isoformat(),
+                "recorded_at": dt.datetime.now(dt.UTC).isoformat(),
                 "reference": change_reference,
                 "sha256": {
                     name: digest
@@ -509,13 +511,11 @@ def adopted_checks(source, revision):
         raise RuntimeError("Adopted validation files unavailable") from error
 
 
-def check(args, reports):
-    """Check the installed configuration and save a private maintenance report."""
-    now = dt.datetime.now(dt.UTC)
+def validate_observations(args, reconciliation):
+    """Bracket the checks with read-only snapshots and reject concurrent changes."""
     image = run("docker", "inspect", "--format", "{{.Image}}", CONTAINER)
     if image.returncode:
         raise RuntimeError("Cannot inspect the production Home Assistant container")
-    reconciliation = reconciliation_baseline()
     managed = reconciliation["sha256"]
     inventory = committed_component_inventory(args.source)
     components_before = live_components() if inventory is not None else None
@@ -536,12 +536,23 @@ def check(args, reports):
     validation["image_stable_during_run"] = (
         final_image.returncode == 0 and final_image.stdout == image.stdout
     )
+    return validation, observed, component_report, after, image.stdout.decode().strip()
+
+
+def check(args, reports):
+    """Check the installed configuration and save a private maintenance report."""
+    now = dt.datetime.now(dt.UTC)
+    reconciliation = reconciliation_baseline()
+    validation, observed, component_report, after, image = validate_observations(
+        args, reconciliation
+    )
+    managed = reconciliation["sha256"]
     drift = compare_baselines(
-        after, managed, args.record_approved_baseline, validation, now, component_report
+        after, managed, args.record_approved_baseline, validation, component_report
     )
     report = {
         "observed_at": now.isoformat(),
-        "production_image": image.stdout.decode().strip(),
+        "production_image": image,
         "validation": validation,
         "drift_since_approved_baseline": drift,
         "custom_components": component_report,
