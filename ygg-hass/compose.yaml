@@ -381,6 +381,14 @@ services:
       timeout: 10s
     hostname: matter-server
     image: "ghcr.io/matter-js/matterjs-server:1.6.1"
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.matter-server.entrypoints: "websecure"
+      traefik.http.routers.matter-server.rule: "Host(`matter-server.ebi.nu`)"
+      traefik.http.routers.matter-server.tls: "true"
+      traefik.http.services.matter-server.loadbalancer.server.port: "5580"
+      cf.access: "true"
+      cf.access.policies: '["2-Home","3-Whitelist","5-Keycloak","Block"]'
     mac_address: "0e:be:00:da:00:66"
     networks:
       macvlan1:
