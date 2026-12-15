@@ -12,6 +12,7 @@ from subprocess import CompletedProcess, run
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import components
 import run as runner
 
 
@@ -31,6 +32,11 @@ def fixture_command(*args, **_kwargs):
             capture_output=True,
             check=False,
         )
+    if args[0] == "git":
+        return run(args, capture_output=True, check=False)
+    if args[:3] == ("docker", "exec", "-i"):
+        result = components.observe(runner.CONFIG)
+        return CompletedProcess(args, 0, json.dumps(result).encode(), b"")
     if args[:2] == ("docker", "inspect"):
         return CompletedProcess(args, 0, b"sha256:fixture\n", b"")
     if args[:2] in (("docker", "logs"), ("docker", "stats")):
@@ -108,6 +114,8 @@ class DriftTest(unittest.TestCase):
         self.component = config / self.component_name
         self.component.parent.mkdir(parents=True)
         self.component.write_bytes(self.component_bytes)
+        self.component.parent.chmod(0o755)
+        self.component.chmod(0o644)
         self.broader = maintenance / "approved-baseline.json"
         runner.save(
             self.broader,
@@ -281,6 +289,98 @@ class DriftTest(unittest.TestCase):
         self.assertEqual(
             set(json.loads(self.broader.read_text())["sha256"]), {self.component_name}
         )
+
+    def approve_component_inventory(self, ownership="community"):
+        """Commit a minimal and separately owned component inventory."""
+        data = components.observe(runner.CONFIG)
+        observed = data["entries"]["example"]
+        entry = {key: value for key, value in observed.items() if key != "paths"}
+        entry.update(ownership=ownership)
+        if "example" in data["stores"]:
+            entry["store"] = data["stores"]["example"]
+        path = self.source / runner.COMPONENT_INVENTORY
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({"schema": 1, "entries": {"example": entry}}))
+        self.git("add", str(path))
+        self.git(
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "Approve fixture component",
+        )
+
+    def community_release(self, release):
+        """Write matching local metadata and a fixture release manifest."""
+        self.component.with_name("manifest.json").write_text(
+            json.dumps({"domain": "example", "version": release.removeprefix("v")})
+        )
+        self.component.with_name("manifest.json").chmod(0o644)
+        directory = runner.CONFIG / ".storage"
+        directory.mkdir(exist_ok=True)
+        (directory / "marketplace.repositories").write_text(
+            json.dumps(
+                {
+                    "data": {
+                        "123": {
+                            "category": "integration",
+                            "domain": "example",
+                            "full_name": "demo/integration",
+                            "installed": True,
+                            "version_installed": release,
+                            "installed_commit": (
+                                "7654321" if release == "v1.1.0" else "1234567"
+                            ),
+                        }
+                    }
+                }
+            )
+        )
+
+    def test_community_release_is_reported_without_config_drift(self):
+        """Accept evidence of an ordinary versioned release from the same repo."""
+        self.community_release("v1.0.0")
+        self.approve_component_inventory()
+        self.community_release("v1.1.0")
+        self.component.write_bytes(b"example = 2\n")
+        code, report = self.report()
+        self.assertEqual(code, 0)
+        lifecycle = report["custom_components"]["lifecycle_updates"]
+        self.assertEqual(lifecycle["example"]["installed"]["release"], "v1.1.0")
+        self.assertFalse(any(report["drift_since_approved_baseline"].values()))
+
+    def test_same_release_changes_and_unknown_components_fail(self):
+        """Flag code drift, owner/mode changes and unsolicited packages."""
+        self.community_release("v1.0.0")
+        self.approve_component_inventory()
+        self.component.write_bytes(b"example = 2\n")
+        self.component.chmod(0o600)
+        (self.component.parent.parent / "unexpected").write_text("extra artifact")
+        code, report = self.report()
+        self.assertEqual(code, 1)
+        issues = report["custom_components"]["unexpected"]
+        self.assertEqual(set(issues), {"example", "unexpected"})
+        self.assertIn("file permissions or ownership differ", issues["example"])
+        with self.assertRaisesRegex(RuntimeError, "component drift is unexplained"):
+            self.report("attempt broader adoption")
+
+    def test_repository_tree_remains_strict(self):
+        """Keep repository-owned path names, modes and content independently strict."""
+        self.approve_component_inventory("repository")
+        state = json.loads(self.adopted.read_text())
+        state["files"][self.component_name] = base64.b64encode(
+            self.component_bytes
+        ).decode()
+        runner.save(self.adopted, state)
+        self.assertEqual(self.report()[0], 0)
+        self.community_release("v1.0.0")
+        code, report = self.report()
+        self.assertEqual(code, 1)
+        issues = report["custom_components"]["unexpected"]["example"]
+        self.assertIn("repository ownership conflict", issues)
+        self.assertIn("repository-managed paths or bytes differ", issues)
 
     def test_reconciliation_state_must_be_private(self):
         """Refuse an adopted baseline file with broadened permissions."""

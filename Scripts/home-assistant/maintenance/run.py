@@ -18,11 +18,14 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlencode
 
+from components import BASE as CUSTOM_COMPONENTS, compare_components
+
 PROJECT = Path("/volume2/docker/hass/modernization")
 HERE = PROJECT / "maintenance"
 SOURCE_ROOT = Path(__file__).resolve().parents[3]
 CONFIG = Path("/volume2/docker/hass/config")
 CONTAINER = "hass"
+COMPONENT_INVENTORY = "components/inventory.json"
 YAML_CONFIG = (
     "configuration.yaml",
     "automations.yaml",
@@ -120,12 +123,12 @@ def save(path, value):
     tmp.replace(path)
 
 
-def hashes(managed=()):
+def hashes(managed=(), *, check_components=True):
     """Collect hashes for reconciliation-managed files and the broader maintenance scope."""
     paths = [CONFIG / file for file in (*YAML_CONFIG, "AGENTS.md", *managed)]
     for directory in (
         "blueprints",
-        "custom_components",
+        *(("custom_components",) if check_components else ()),
         "custom_templates",
         "packages",
         "esphome",
@@ -197,6 +200,41 @@ def reconciliation_baseline():
     if completed.returncode:
         raise RuntimeError("Cannot read the authoritative reconciliation baseline")
     return json.loads(completed.stdout)
+
+
+def committed_component_inventory(source):
+    """Load only the published inventory from the selected generated checkout."""
+    listing = run(
+        "git", "-C", str(source), "ls-tree", "HEAD", "--", COMPONENT_INVENTORY
+    )
+    if listing.returncode:
+        raise RuntimeError("Cannot check the generated component inventory")
+    if not listing.stdout:
+        return None
+    if not listing.stdout.startswith(b"100644 blob "):
+        raise ValueError("Component inventory is not an ordinary committed file")
+    item = run("git", "-C", str(source), "show", f"HEAD:./{COMPONENT_INVENTORY}")
+    if item.returncode:
+        raise RuntimeError("Cannot read the committed component inventory")
+    return json.loads(item.stdout)
+
+
+def live_components():
+    """Run the read-only scanner inside the live container's mount namespace."""
+    scan = run(
+        "docker",
+        "exec",
+        "-i",
+        CONTAINER,
+        "python",
+        "-B",
+        "-",
+        "/config",
+        data=Path(__file__).resolve().with_name("components.py").read_bytes(),
+    )
+    if scan.returncode:
+        raise RuntimeError("Cannot inspect installed custom components")
+    return json.loads(scan.stdout)
 
 
 def configuration_drift(after, broader, managed):
@@ -350,16 +388,29 @@ def validation_failed(validation):
         any(value for name, value in validation.items() if name.endswith("_exit"))
         or validation["configuration_diagnostic_counts"]["error_lines"] > 0
         or not validation["configuration_stable_during_run"]
+        or not validation.get("component_inventory_stable_during_run", True)
         or not validation["image_stable_during_run"]
     )
 
 
-def compare_baselines(after, managed, change_reference, validation, now):
+def compare_baselines(
+    after, managed, change_reference, validation, now, component_report
+):
     """Report drift and optionally update only the broader baseline."""
     baseline_path = HERE / "approved-baseline.json"
     baseline = json.loads(baseline_path.read_text()) if baseline_path.is_file() else {}
+    if component_report is not None and baseline:
+        baseline["sha256"] = {
+            name: value
+            for name, value in baseline["sha256"].items()
+            if not name.startswith(f"{CUSTOM_COMPONENTS}/")
+        }
     drift = configuration_drift(after, baseline, managed)
     if change_reference:
+        if component_report is not None and component_report["unexpected"]:
+            raise RuntimeError(
+                "Broader baseline was not changed because component drift is unexplained"
+            )
         managed_drift = any(managed.keys() & names for names in drift.values())
         if validation_failed(validation) or managed_drift:
             raise RuntimeError(
@@ -465,24 +516,34 @@ def check(args, reports):
         raise RuntimeError("Cannot inspect the production Home Assistant container")
     reconciliation = reconciliation_baseline()
     managed = reconciliation["sha256"]
-    before = hashes(managed)
+    inventory = committed_component_inventory(args.source)
+    components_before = live_components() if inventory is not None else None
+    before = hashes(managed, check_components=inventory is None)
     validation, observed = validation_checks(
         args.api_token_file, adopted_checks(args.source, reconciliation["revision"])
     )
-    after = hashes(managed)
+    after = hashes(managed, check_components=inventory is None)
+    component_report = None
+    if inventory is not None:
+        components_after = live_components()
+        component_report = compare_components(inventory, components_after, managed)
+        validation["component_inventory_stable_during_run"] = (
+            components_before == components_after
+        )
     final_image = run("docker", "inspect", "--format", "{{.Image}}", CONTAINER)
     validation["configuration_stable_during_run"] = before == after
     validation["image_stable_during_run"] = (
         final_image.returncode == 0 and final_image.stdout == image.stdout
     )
     drift = compare_baselines(
-        after, managed, args.record_approved_baseline, validation, now
+        after, managed, args.record_approved_baseline, validation, now, component_report
     )
     report = {
         "observed_at": now.isoformat(),
         "production_image": image.stdout.decode().strip(),
         "validation": validation,
         "drift_since_approved_baseline": drift,
+        "custom_components": component_report,
         "reconciliation_baseline_revision": reconciliation["revision"],
         "reconciliation_managed_paths": len(managed),
         "baseline_recorded": bool(args.record_approved_baseline),
@@ -497,6 +558,7 @@ def check(args, reports):
     print(filename)
     return int(
         validation_failed(validation)
+        or (component_report is not None and bool(component_report["unexpected"]))
         or (any(drift.values()) and not args.record_approved_baseline)
     )
 

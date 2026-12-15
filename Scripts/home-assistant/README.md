@@ -121,6 +121,44 @@ The checkers, state, and reports are under `/volume2/docker/hass/modernization`
 on Pleiades. Keep baselines, reports, and any optional API token file on the
 host. The CI drift tests use synthetic files and simulated Docker responses.
 
+### Custom component inventory and recovery
+
+The maintenance runner reads `components/inventory.json` from the generated
+bundle's committed `HEAD`. With this inventory present, component files have
+their own drift report. Other GUI and configuration checks keep the existing
+baseline. Without an inventory the runner keeps its broader file comparison.
+
+- Repository-managed component paths and hashes come from the adopted
+  reconciliation baseline. The inventory adds an exact permissions check.
+  An extra file, missing path or ownership conflict fails maintenance.
+- Community packages use installed Marketplace or legacy HACS records.
+  Catalog availability alone does not establish ownership. A new release
+  recorded by the same installed repository with a matching manifest is
+  reported as a lifecycle update. Capture its verified bytes and backup
+  before adopting it into the recovery inventory. A same-release byte change,
+  unknown repository, inconsistent version or new installation needs review.
+- Individually approved unmanaged files and packages retain their fingerprints.
+  Approved linked integrations must retain their targets. The scanner follows
+  no integration symlink outside the custom component root and omits Python
+  bytecode caches.
+
+The wider-baseline recording option cannot adopt an unexplained component
+change. Update the private inventory through source review. The scanner reads
+files and store metadata without executing integration code or contacting the
+package service. Run it against a restricted, isolated restore before
+re-enrolling a replacement host:
+
+```bash
+sudo python3 -B Scripts/home-assistant/maintenance/components.py \
+  /path/to/isolated-ha-config --verify-inventory /path/to/pinned/inventory.json
+```
+
+Recover the exact code, file permissions, Marketplace or HACS storage and
+the associated HA registry from the same verified backup. Keep the whole
+application backup for credentials, databases, and other state. A managed
+component still follows the separate repository reconciliation workflow.
+Avoid using an update or a fresh installation to validate an existing backup.
+
 ## Komodo
 
 Use separate opt-in actions for status, export, isolated validation, plan and
