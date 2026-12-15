@@ -33,7 +33,7 @@ def installed_repositories(config):
             break
     records = read_store(storage)
     if not isinstance(records, dict):
-        raise ValueError("Unexpected community repository metadata")
+        raise TypeError("Unexpected community repository metadata")
     result = {}
     for key, row in records.items():
         domain = row.get("domain")
