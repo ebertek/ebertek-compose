@@ -18,7 +18,8 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlencode
 
-from components import BASE as CUSTOM_COMPONENTS, compare_components
+from components import BASE as CUSTOM_COMPONENTS
+from components import compare_components
 
 PROJECT = Path("/volume2/docker/hass/modernization")
 HERE = PROJECT / "maintenance"
