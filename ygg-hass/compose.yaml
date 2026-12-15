@@ -368,8 +368,10 @@ services:
     environment:
       <<: *env
       BLUETOOTH_ADAPTER: "0"
+      ENABLE_TIME_SYNC: "true"
       PRIMARY_INTERFACE: "eth0"
       PRODUCTION_MODE: "true"
+      TZ: "Europe/Stockholm"
     healthcheck:
       interval: 30s
       retries: 5
