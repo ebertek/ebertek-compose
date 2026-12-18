@@ -22,7 +22,6 @@ readonly BASE_DIR="${YGG_COMPOSE_ROOT:-/volume2/docker/komodo/periphery/repos/yg
 readonly -a STACKS=(
 	"ygg-core"
 	"ygg-hass"
-	"ygg-home"
 	"ygg-immich"
 	"ygg-mon"
 	"ygg-other"
