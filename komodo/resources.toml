@@ -32,49 +32,6 @@ disk_critical = 98.0
 ##
 
 [[stack]]
-name = "ebertek"
-[stack.config]
-webhook_enabled = false
-server = "hc.ebi.nu"
-linked_repo = "ygg-compose"
-run_directory = "ebertek"
-
-##
-
-[[stack]]
-name = "tntphoto"
-[stack.config]
-webhook_enabled = false
-server = "hc.ebi.nu"
-linked_repo = "ygg-compose"
-run_directory = "tntphoto"
-
-##
-
-[[stack]]
-name = "ygg"
-[stack.config]
-webhook_enabled = false
-server = "ygg.ebi.nu"
-linked_repo = "ygg-compose"
-run_directory = "ygg"
-
-##
-
-[[stack]]
-name = "ygg-arr"
-[stack.config]
-webhook_enabled = false
-server = "pleiades.ygg.nu"
-linked_repo = "ygg-compose"
-run_directory = "ygg-arr"
-environment = """
-COMPOSE_PROFILES = nfs
-"""
-
-##
-
-[[stack]]
 name = "ygg-core"
 [stack.config]
 webhook_enabled = false
@@ -89,51 +46,12 @@ YGGFLARE_MCP_PRINCIPALS_FILE = /config/mcp-principals.json
 ##
 
 [[stack]]
-name = "ygg-download"
-[stack.config]
-webhook_enabled = false
-server = "pleiades.ygg.nu"
-linked_repo = "ygg-compose"
-run_directory = "ygg-download"
-environment = """
-COMPOSE_PROFILES = nfs
-"""
-
-##
-
-[[stack]]
 name = "ygg-hass"
 [stack.config]
 webhook_enabled = false
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-hass"
-environment = """
-COMPOSE_PROFILES = nfs
-"""
-
-##
-
-[[stack]]
-name = "ygg-home"
-[stack.config]
-webhook_enabled = false
-server = "pleiades.ygg.nu"
-linked_repo = "ygg-compose"
-run_directory = "ygg-home"
-environment = """
-COMPOSE_PROFILES = nfs
-"""
-
-##
-
-[[stack]]
-name = "ygg-immich"
-[stack.config]
-webhook_enabled = false
-server = "pleiades.ygg.nu"
-linked_repo = "ygg-compose"
-run_directory = "ygg-immich"
 environment = """
 COMPOSE_PROFILES = nfs
 """
@@ -169,16 +87,6 @@ config_files = [
   { path = "grafana/alerting/tntphoto-private-log.yaml", services = ["grafana"], requires = "Restart" },
   { path = "grafana/tntphoto-loki.yaml", services = ["grafana"], requires = "Restart" },
 ]
-
-##
-
-[[stack]]
-name = "ygg-other"
-[stack.config]
-webhook_enabled = false
-server = "pleiades.ygg.nu"
-linked_repo = "ygg-compose"
-run_directory = "ygg-other"
 
 ##
 
