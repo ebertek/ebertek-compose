@@ -52,16 +52,6 @@ run_directory = "tntphoto"
 ##
 
 [[stack]]
-name = "ygg"
-[stack.config]
-webhook_enabled = false
-server = "ygg.ebi.nu"
-linked_repo = "ygg-compose"
-run_directory = "ygg"
-
-##
-
-[[stack]]
 name = "ygg-arr"
 [stack.config]
 webhook_enabled = false
