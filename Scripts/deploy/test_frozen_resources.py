@@ -23,6 +23,7 @@ RELEASED = {
     "ygg-other",
     "ygg-immich",
     "ygg-download",
+    "ygg-arr",
 }
 
 
