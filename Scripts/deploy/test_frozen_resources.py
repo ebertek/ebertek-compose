@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / "komodo/resources.toml").read_text(encoding="utf-8")
 RESOURCES = tomllib.loads(SOURCE)
 GLOBAL = "Global Auto Update"
-RELEASED = {"ygg-birdnet", "ygg-gramps"}
+RELEASED = {"ygg-birdnet", "ygg-gramps", "ygg-home"}
 
 
 class FrozenResources(unittest.TestCase):
@@ -27,11 +27,13 @@ class FrozenResources(unittest.TestCase):
         self.assertEqual(len(names), len(stacks))
         startup = ROOT / "Scripts/startup/32-ygg-compose.sh"
         script = startup.read_text(encoding="utf-8")
-        for project in RELEASED:
-            self.assertNotIn(project, names)
-            self.assertNotIn(project, script)
-        for project in names - {"ebertek", "tntphoto", "ygg", "ygg-komodo"}:
-            self.assertIn(f'"{project}"', script)
+        self.assertFalse(names & RELEASED)
+        routes = script.split("readonly -a STACKS=(\n", 1)[1].split("\n)", 1)[0]
+        paths = [line.strip().strip('"') for line in routes.splitlines()]
+        self.assertEqual(len(paths), len(set(paths)))
+        self.assertEqual(
+            set(paths), names - {"ebertek", "tntphoto", "ygg", "ygg-komodo"}
+        )
         for row in stacks:
             self.assertEqual(row["config"]["linked_repo"], "ygg-compose")
         (reader,) = RESOURCES["resource_sync"]
