@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / "komodo/resources.toml").read_text(encoding="utf-8")
 RESOURCES = tomllib.loads(SOURCE)
 GLOBAL = "Global Auto Update"
-RELEASED = {"ygg-birdnet", "ygg-gramps", "ygg-download"}
+RELEASED = {"ygg-birdnet", "ygg-gramps", "ygg-download", "ygg-arr"}
 
 
 class FrozenResources(unittest.TestCase):

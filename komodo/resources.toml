@@ -62,19 +62,6 @@ run_directory = "ygg"
 ##
 
 [[stack]]
-name = "ygg-arr"
-[stack.config]
-webhook_enabled = false
-server = "pleiades.ygg.nu"
-linked_repo = "ygg-compose"
-run_directory = "ygg-arr"
-environment = """
-COMPOSE_PROFILES = nfs
-"""
-
-##
-
-[[stack]]
 name = "ygg-core"
 [stack.config]
 webhook_enabled = false
