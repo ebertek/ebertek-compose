@@ -59,19 +59,6 @@ YGGFLARE_MCP_PRINCIPALS_FILE = /config/mcp-principals.json
 ##
 
 [[stack]]
-name = "ygg-download"
-[stack.config]
-webhook_enabled = false
-server = "pleiades.ygg.nu"
-linked_repo = "ygg-compose"
-run_directory = "ygg-download"
-environment = """
-COMPOSE_PROFILES = nfs
-"""
-
-##
-
-[[stack]]
 name = "ygg-hass"
 [stack.config]
 webhook_enabled = false

@@ -22,6 +22,7 @@ RELEASED = {
     "ebertek",
     "ygg-other",
     "ygg-immich",
+    "ygg-download",
 }
 
 
