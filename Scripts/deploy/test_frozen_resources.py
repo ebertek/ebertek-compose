@@ -1,9 +1,13 @@
 """Protect the receiver freeze and the scheduled workload during handoff."""
 
 import hashlib
-import tomllib
 import unittest
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    raise SystemExit("Resource checks require Python 3.11 or later") from None
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / "komodo/resources.toml").read_text(encoding="utf-8")
