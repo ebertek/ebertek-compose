@@ -34,6 +34,7 @@ disk_critical = 98.0
 [[stack]]
 name = "ebertek"
 [stack.config]
+webhook_enabled = false
 server = "hc.ebi.nu"
 linked_repo = "ygg-compose"
 run_directory = "ebertek"
@@ -43,6 +44,7 @@ run_directory = "ebertek"
 [[stack]]
 name = "tntphoto"
 [stack.config]
+webhook_enabled = false
 server = "hc.ebi.nu"
 linked_repo = "ygg-compose"
 run_directory = "tntphoto"
@@ -52,6 +54,7 @@ run_directory = "tntphoto"
 [[stack]]
 name = "ygg"
 [stack.config]
+webhook_enabled = false
 server = "ygg.ebi.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg"
@@ -61,6 +64,7 @@ run_directory = "ygg"
 [[stack]]
 name = "ygg-arr"
 [stack.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-arr"
@@ -71,17 +75,9 @@ COMPOSE_PROFILES = nfs
 ##
 
 [[stack]]
-name = "ygg-birdnet"
-[stack.config]
-server = "pleiades.ygg.nu"
-linked_repo = "ygg-compose"
-run_directory = "ygg-birdnet"
-
-##
-
-[[stack]]
 name = "ygg-core"
 [stack.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-core"
@@ -95,6 +91,7 @@ YGGFLARE_MCP_PRINCIPALS_FILE = /config/mcp-principals.json
 [[stack]]
 name = "ygg-download"
 [stack.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-download"
@@ -107,6 +104,7 @@ COMPOSE_PROFILES = nfs
 [[stack]]
 name = "ygg-gramps"
 [stack.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-gramps"
@@ -116,6 +114,7 @@ run_directory = "ygg-gramps"
 [[stack]]
 name = "ygg-hass"
 [stack.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-hass"
@@ -128,6 +127,7 @@ COMPOSE_PROFILES = nfs
 [[stack]]
 name = "ygg-home"
 [stack.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-home"
@@ -140,6 +140,7 @@ COMPOSE_PROFILES = nfs
 [[stack]]
 name = "ygg-immich"
 [stack.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-immich"
@@ -152,6 +153,7 @@ COMPOSE_PROFILES = nfs
 [[stack]]
 name = "ygg-komodo"
 [stack.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-komodo"
@@ -161,6 +163,7 @@ run_directory = "ygg-komodo"
 [[stack]]
 name = "ygg-mon"
 [stack.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-mon"
@@ -182,6 +185,7 @@ config_files = [
 [[stack]]
 name = "ygg-other"
 [stack.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 linked_repo = "ygg-compose"
 run_directory = "ygg-other"
@@ -191,6 +195,7 @@ run_directory = "ygg-other"
 [[repo]]
 name = "ebertek-compose"
 [repo.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 builder = "Pleiades"
 git_account = "ebertek"
@@ -201,6 +206,7 @@ repo = "ebertek/ebertek-compose"
 [[repo]]
 name = "ygg-compose"
 [repo.config]
+webhook_enabled = false
 server = "pleiades.ygg.nu"
 builder = "Pleiades"
 git_account = "ebertek"
@@ -222,6 +228,7 @@ endpoint.params.url = "[[KOMODO_JOB_FAILURE_DISCORD_WEBHOOK]]"
 name = "Backup Core Database"
 description = "Triggers the Core database backup at the scheduled time."
 tags = ["system"]
+config.schedule_enabled = true
 config.schedule = "Every day at 01:00"
 
 [[procedure.config.stage]]
@@ -238,6 +245,7 @@ name = "Check Core backup freshness"
 description = "Check the newest dated Core backup after the daily backup window."
 tags = ["system"]
 [action.config]
+schedule_enabled = true
 schedule = "Every day at 02:30"
 failure_alert = true
 file_contents = """
@@ -270,6 +278,7 @@ name = "Back up Komodo Core offsite"
 description = "Send only the newest validated Core backup set to the encrypted offsite repository."
 tags = ["system"]
 [action.config]
+schedule_enabled = true
 schedule = "Every day at 05:30"
 failure_alert = true
 file_contents = """
@@ -302,6 +311,7 @@ name = "Back up Yggflare offsite"
 description = "Verify, encrypt, independently retrieve and restore the newest Yggflare archive."
 tags = ["system"]
 [action.config]
+schedule_enabled = true
 # Keep terminal dispatch separate from the 06:00 UTC server key rotation.
 schedule = "Every day at 06:15"
 failure_alert = true
@@ -336,11 +346,14 @@ description = "Pulls and auto updates Stacks and Deployments using 'poll_for_upd
 tags = ["system"]
 config.schedule = "Every day at 03:00"
 
+config.webhook_enabled = false
+config.schedule_enabled = false
+
 [[procedure.config.stage]]
 name = "Stage 1"
-enabled = true
+enabled = false
 executions = [
-  { execution.type = "GlobalAutoUpdate", execution.params.skip_auto_update = false, enabled = true }
+  { execution.type = "GlobalAutoUpdate", execution.params.skip_auto_update = false, enabled = false }
 ]
 
 ##
@@ -349,6 +362,7 @@ executions = [
 name = "Rotate Server Keys"
 description = "Rotates all currently connected Server keys."
 tags = ["system"]
+config.schedule_enabled = true
 config.schedule = "Every day at 06:00"
 
 [[procedure.config.stage]]
@@ -364,18 +378,21 @@ executions = [
 name = "ygg-compose-gitops"
 description = "Deploy changed Docker Compose stacks from ebertek/ygg-compose."
 
+config.webhook_enabled = false
+config.schedule_enabled = false
+
 [[procedure.config.stage]]
 name = "Deploy changed stacks"
-enabled = true
+enabled = false
 executions = [
-  { execution.type = "BatchDeployStackIfChanged", execution.params.pattern = "ebertek, tntphoto, ygg, ygg-arr, ygg-birdnet, ygg-core, ygg-download, ygg-gramps, ygg-hass, ygg-home, ygg-immich, ygg-mon, ygg-other", execution.params.tags = [], enabled = true }
+  { execution.type = "BatchDeployStackIfChanged", execution.params.pattern = "ebertek, tntphoto, ygg, ygg-arr, ygg-core, ygg-download, ygg-gramps, ygg-hass, ygg-home, ygg-immich, ygg-mon, ygg-other", execution.params.tags = [], enabled = false }
 ]
 
 [[procedure.config.stage]]
 name = "Pull ygg-compose"
-enabled = true
+enabled = false
 executions = [
-  { execution.type = "RunAction", execution.params.action = "Pull ygg-compose", execution.params.args = {}, enabled = true }
+  { execution.type = "RunAction", execution.params.action = "Pull ygg-compose", execution.params.args = {}, enabled = false }
 ]
 
 ##
@@ -384,6 +401,7 @@ executions = [
 name = "Mirror websites"
 description = "Capture and publish bounded snapshots of the three websites."
 [action.config]
+schedule_enabled = true
 schedule_format = "Cron"
 schedule = "0 0 */6 * * *"
 file_contents = """
@@ -583,60 +601,12 @@ console.log("Mirror Websites completed successfully");
 
 [[action]]
 name = "Pull ygg-compose"
-description = "Pull merged GitOps checkouts on all hosts and synchronize the hc ingress probe."
+description = "Retained for rollback history. Legacy publication is frozen."
 [action.config]
-file_contents = """
-async function run(server, terminal, command) {
-  console.log(`\\n===== ${server} =====`);
-  let exitCode: number | undefined;
-
-  await komodo.execute_server_terminal(
-    {
-      server,
-      terminal,
-      command,
-      init: {
-        command: "bash",
-      },
-    },
-    {
-      onLine: (line) => console.log(`[${server}] ${line}`),
-      onFinish: (code) => {
-        exitCode = Number(code);
-        console.log(`[${server}] Exit code: ${exitCode}`);
-      },
-    },
-  );
-
-  if (exitCode !== 0) {
-    throw new Error(`${server} ${terminal} failed (exit code: ${exitCode ?? "unknown"})`);
-  }
-}
-
-await run(
-  "hc.ebi.nu",
-  "action-git-pull-hc",
-  "git -C /root/ygg-compose pull --ff-only",
-);
-
-await run(
-  "pleiades.ygg.nu",
-  "action-git-pull-pleiades",
-  "su -s /bin/sh docker -c 'git -C /home/docker/ygg-compose pull --ff-only'",
-);
-
-await run(
-  "ygg.ebi.nu",
-  "action-git-pull-ygg",
-  "su -s /bin/sh docker -c 'git -C /volume2/docker/ygg-compose pull --ff-only'",
-);
-
-await run(
-  "hc.ebi.nu",
-  "action-sync-ingress-hc",
-  "bash /root/ygg-compose/Scripts/monitoring/sync-ingress-probe.sh",
-);
-"""
+webhook_enabled = false
+schedule_enabled = false
+run_at_startup = false
+file_contents = 'throw new Error("Legacy checkout updates are frozen");'
 
 ##
 
@@ -700,6 +670,7 @@ for (const server of servers) {
 [[action]]
 name = "Update SSL certificates"
 [action.config]
+schedule_enabled = true
 schedule_format = "Cron"
 schedule = "0 0 4 ? * SUN"
 file_contents = """
@@ -818,6 +789,7 @@ console.log(
 [[action]]
 name = "hc-sync"
 [action.config]
+schedule_enabled = true
 schedule_format = "Cron"
 schedule = "0 5 0 * * ?"
 file_contents = """
@@ -848,6 +820,7 @@ await komodo.execute_server_terminal(
 [[action]]
 name = "photo-sync"
 [action.config]
+schedule_enabled = true
 schedule_format = "Cron"
 schedule = "0 0 22 * * ?"
 file_contents = """
@@ -878,6 +851,7 @@ await komodo.execute_server_terminal(
 [[action]]
 name = "thang010146"
 [action.config]
+schedule_enabled = true
 schedule_format = "Cron"
 schedule = "0 0 23 ? * SAT"
 file_contents = """
@@ -908,6 +882,7 @@ await komodo.execute_server_terminal(
 [[action]]
 name = "update-nftset"
 [action.config]
+schedule_enabled = true
 schedule_format = "Cron"
 schedule = "0 0 0 * * ?"
 file_contents = """
@@ -938,6 +913,7 @@ await komodo.execute_server_terminal(
 [[action]]
 name = "ygg-sync"
 [action.config]
+schedule_enabled = true
 schedule_format = "Cron"
 schedule = "0 0 15 ? * TUE"
 file_contents = """
@@ -978,7 +954,15 @@ name = "ebertek-compose-resources"
 [resource_sync.config]
 linked_repo = "ebertek-compose"
 resource_path = ["komodo/resources.toml"]
-managed = true
+# First turn off management on the live reader by a separate targeted update.
+# Never apply the old managed preview to perform this handoff.
+managed = false
+delete = false
+webhook_enabled = false
+pending_alert = false
+include_resources = true
+include_variables = false
+include_user_groups = false
 
 ##
 

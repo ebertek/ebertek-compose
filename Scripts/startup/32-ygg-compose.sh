@@ -2,6 +2,7 @@
 #
 # Manage all allowed Ygg Docker Compose stacks on Pleiades.
 #
+# Migrated projects must stay outside this allowlist, even after a reboot.
 # Compose configurations are sourced from Komodo's managed Git checkout.
 # Komodo-generated .env files are ignored so that COMPOSE_PROFILES=nfs
 # cannot activate NFS-dependent services before the NFS readiness check.
@@ -21,7 +22,6 @@ readonly BASE_DIR="${YGG_COMPOSE_ROOT:-/volume2/docker/komodo/periphery/repos/yg
 readonly -a STACKS=(
 	"ygg-core"
 	"ygg-arr"
-	"ygg-birdnet"
 	"ygg-download"
 	"ygg-gramps"
 	"ygg-hass"
@@ -199,11 +199,7 @@ wait_for_nfs() {
 		#
 		fstypes="$(findmnt -T "$path" -n -o FSTYPE 2>/dev/null || true)"
 
-		nfs_fstype="$(
-			printf '%s\n' "$fstypes" |
-				grep -m1 -xE 'nfs|nfs4' ||
-				true
-		)"
+		nfs_fstype="$(grep -m1 -xE 'nfs|nfs4' <<<"$fstypes" || true)"
 
 		if [[ -z "$nfs_fstype" ]]; then
 			die "Path is not mounted via NFS: $path (fstype=${fstypes:-none})"
