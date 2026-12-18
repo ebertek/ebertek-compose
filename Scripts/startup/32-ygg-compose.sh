@@ -23,7 +23,6 @@ readonly -a STACKS=(
 	"ygg-core"
 	"ygg-arr"
 	"ygg-download"
-	"ygg-gramps"
 	"ygg-hass"
 	"ygg-home"
 	"ygg-immich"

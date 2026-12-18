@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / "komodo/resources.toml").read_text(encoding="utf-8")
 RESOURCES = tomllib.loads(SOURCE)
 GLOBAL = "Global Auto Update"
+RELEASED = {"ygg-birdnet", "ygg-gramps"}
 
 
 class FrozenResources(unittest.TestCase):
@@ -22,10 +23,15 @@ class FrozenResources(unittest.TestCase):
         """Keep linked stacks, repos and the non-deleting reader inert."""
         stacks = RESOURCES["stack"]
         names = {row["name"] for row in stacks}
-        self.assertEqual(len(names), 13)
-        self.assertNotIn("ygg-birdnet", names)
+        self.assertEqual(len(names), 14 - len(RELEASED))
+        self.assertEqual(len(names), len(stacks))
         startup = ROOT / "Scripts/startup/32-ygg-compose.sh"
-        self.assertNotIn("ygg-birdnet", startup.read_text(encoding="utf-8"))
+        script = startup.read_text(encoding="utf-8")
+        for project in RELEASED:
+            self.assertNotIn(project, names)
+            self.assertNotIn(project, script)
+        for project in names - {"ebertek", "tntphoto", "ygg", "ygg-komodo"}:
+            self.assertIn(f'"{project}"', script)
         for row in stacks:
             self.assertEqual(row["config"]["linked_repo"], "ygg-compose")
         (reader,) = RESOURCES["resource_sync"]
