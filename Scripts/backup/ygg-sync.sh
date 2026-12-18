@@ -17,6 +17,7 @@ log "Syncing Docker data to Hetzner Storage Box"
 	--bwlimit 10M \
 	--config="$RCLONE_CONFIG" \
 	--fast-list \
+	--filter '- /ygg-ops/**' \
 	--filter-from "$RCLONE_FILTER" \
 	--links \
 	--local-no-check-updated \
