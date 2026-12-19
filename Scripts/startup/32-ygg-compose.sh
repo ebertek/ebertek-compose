@@ -26,7 +26,6 @@ readonly -a STACKS=(
 	"ygg-hass"
 	"ygg-immich"
 	"ygg-mon"
-	"ygg-other"
 )
 
 readonly -a NFS_PATHS=(
