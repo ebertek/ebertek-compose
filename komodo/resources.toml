@@ -115,19 +115,6 @@ COMPOSE_PROFILES = nfs
 ##
 
 [[stack]]
-name = "ygg-home"
-[stack.config]
-webhook_enabled = false
-server = "pleiades.ygg.nu"
-linked_repo = "ygg-compose"
-run_directory = "ygg-home"
-environment = """
-COMPOSE_PROFILES = nfs
-"""
-
-##
-
-[[stack]]
 name = "ygg-immich"
 [stack.config]
 webhook_enabled = false
