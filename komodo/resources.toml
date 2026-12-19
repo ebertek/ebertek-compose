@@ -42,16 +42,6 @@ run_directory = "ebertek"
 ##
 
 [[stack]]
-name = "tntphoto"
-[stack.config]
-webhook_enabled = false
-server = "hc.ebi.nu"
-linked_repo = "ygg-compose"
-run_directory = "tntphoto"
-
-##
-
-[[stack]]
 name = "ygg-arr"
 [stack.config]
 webhook_enabled = false
