@@ -32,16 +32,6 @@ disk_critical = 98.0
 ##
 
 [[stack]]
-name = "ebertek"
-[stack.config]
-webhook_enabled = false
-server = "hc.ebi.nu"
-linked_repo = "ygg-compose"
-run_directory = "ebertek"
-
-##
-
-[[stack]]
 name = "ygg-arr"
 [stack.config]
 webhook_enabled = false
