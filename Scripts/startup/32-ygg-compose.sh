@@ -24,7 +24,6 @@ readonly -a STACKS=(
 	"ygg-arr"
 	"ygg-download"
 	"ygg-hass"
-	"ygg-immich"
 	"ygg-mon"
 )
 

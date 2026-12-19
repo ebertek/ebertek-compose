@@ -21,6 +21,7 @@ RELEASED = {
     "tntphoto",
     "ebertek",
     "ygg-other",
+    "ygg-immich",
 }
 
 
